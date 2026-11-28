@@ -136,3 +136,15 @@ def test_csv_transform_keeps_options_when_reused(s3_client, s3_client_stub):
         assert rows == [{"name": "café", "city": "Zürich"}]
 
     assert transform.transform_options == {"encoding": "latin-1", "delimiter": ";"}
+
+
+def test_csv_transform_keeps_line_breaks_inside_quoted_fields(s3_client, s3_client_stub):
+    # GIVEN a CSV object whose quoted fields contain CRLF and a lone CR
+    payload = b'id,note\r\n1,"line one\r\nline two"\r\n2,"carriage\rreturn"\r\n'
+    _stub_get_object(s3_client_stub, payload)
+
+    # WHEN it is read with the default CsvTransform
+    rows = list(S3Object(bucket="bucket", key="key", boto3_client=s3_client).transform(CsvTransform()))
+
+    # THEN the quoted fields keep their original line breaks, as csv.DictReader does on a file opened with newline=""
+    assert rows == [{"id": "1", "note": "line one\r\nline two"}, {"id": "2", "note": "carriage\rreturn"}]

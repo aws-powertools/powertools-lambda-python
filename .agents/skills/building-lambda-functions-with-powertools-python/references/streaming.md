@@ -245,6 +245,9 @@ We will propagate additional options to the underlying implementation for each t
 | **ZipTransform**  | [ZipFile constructor](https://docs.python.org/3/library/zipfile.html#zipfile.ZipFile) |
 | **CsvTransform**  | [DictReader constructor](https://docs.python.org/3/library/csv.html#csv.DictReader)   |
 
+`CsvTransform` also accepts `encoding` (default `utf-8`) and `newline` (default `""`), which it passes to the [TextIOWrapper](https://docs.python.org/3/library/io.html#io.TextIOWrapper) that decodes the object.
+With `newline=""`, line breaks inside quoted fields are kept as they are, as the [csv module](https://docs.python.org/3/library/csv.html#id4) expects. Pass `newline=None` if you want them translated to `\n`.
+
 For instance, take `ZipTransform`. You can use the `compression` parameter if you want to unzip an S3 object compressed with `LZMA`.
 
 **Unzipping LZMA data**
