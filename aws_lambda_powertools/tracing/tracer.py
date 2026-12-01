@@ -10,8 +10,8 @@ from typing import TYPE_CHECKING, Any, TypeVar, cast, overload
 
 from aws_lambda_powertools.shared import constants
 from aws_lambda_powertools.shared.functions import (
+    resolve_bool_env_var,
     resolve_env_var_choice,
-    resolve_truthy_env_var_choice,
     sanitize_xray_segment_name,
 )
 from aws_lambda_powertools.shared.lazy_import import LazyLoader
@@ -334,14 +334,10 @@ class Tracer:
             )
 
         lambda_handler_name = lambda_handler.__name__
-        capture_response = resolve_truthy_env_var_choice(
-            env=os.getenv(constants.TRACER_CAPTURE_RESPONSE_ENV, "true"),
-            choice=capture_response,
-        )
-        capture_error = resolve_truthy_env_var_choice(
-            env=os.getenv(constants.TRACER_CAPTURE_ERROR_ENV, "true"),
-            choice=capture_error,
-        )
+        if capture_response is None:
+            capture_response = resolve_bool_env_var(constants.TRACER_CAPTURE_RESPONSE_ENV, default=True)
+        if capture_error is None:
+            capture_error = resolve_bool_env_var(constants.TRACER_CAPTURE_ERROR_ENV, default=True)
 
         @functools.wraps(lambda_handler)
         def decorate(event, context, **kwargs):
@@ -558,14 +554,10 @@ class Tracer:
         # Valid characters can be found at http://docs.aws.amazon.com/xray/latest/devguide/xray-api-segmentdocuments.html
         method_name = sanitize_xray_segment_name(f"{method.__module__}.{method.__qualname__}")
 
-        capture_response = resolve_truthy_env_var_choice(
-            env=os.getenv(constants.TRACER_CAPTURE_RESPONSE_ENV, "true"),
-            choice=capture_response,
-        )
-        capture_error = resolve_truthy_env_var_choice(
-            env=os.getenv(constants.TRACER_CAPTURE_ERROR_ENV, "true"),
-            choice=capture_error,
-        )
+        if capture_response is None:
+            capture_response = resolve_bool_env_var(constants.TRACER_CAPTURE_RESPONSE_ENV, default=True)
+        if capture_error is None:
+            capture_error = resolve_bool_env_var(constants.TRACER_CAPTURE_ERROR_ENV, default=True)
 
         # Maintenance: Need a factory/builder here to simplify this now
         if inspect.iscoroutinefunction(method):
@@ -804,7 +796,7 @@ class Tracer:
         is_lambda_env = os.getenv(constants.LAMBDA_TASK_ROOT_ENV)
         is_lambda_sam_cli = os.getenv(constants.SAM_LOCAL_ENV)
         is_chalice_cli = os.getenv(constants.CHALICE_LOCAL_ENV)
-        is_disabled = resolve_truthy_env_var_choice(env=os.getenv(constants.TRACER_DISABLED_ENV, "false"))
+        is_disabled = resolve_bool_env_var(constants.TRACER_DISABLED_ENV, default=False)
 
         if is_disabled:
             logger.debug("Tracing has been disabled via env var POWERTOOLS_TRACE_DISABLED")
