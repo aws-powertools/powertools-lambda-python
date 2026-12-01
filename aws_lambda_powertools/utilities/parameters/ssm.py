@@ -303,8 +303,8 @@ class SSMProvider(BaseProvider):
         ----------
         name: str
             The fully qualified name includes the complete hierarchy of the parameter name and name.
-        value: str
-            The parameter value
+        value: str | list[str]
+            The parameter value. A list is joined with commas when parameter_type is StringList
         overwrite: bool, optional
             If the parameter value should be overwritten, False by default
         description: str, optional
@@ -344,6 +344,14 @@ class SSMProvider(BaseProvider):
         PutParameterResultTypeDef
             The dict returned by boto3.
         """
+        # SSM stores a StringList as one comma separated string and has no way to escape a comma inside an item
+        if parameter_type == "StringList" and isinstance(value, list):
+            if any("," in item for item in value):
+                raise SetParameterError(
+                    "Error setting parameter - StringList items cannot contain a comma, use the String type instead",
+                )
+            value = ",".join(value)
+
         opts = {
             "Name": name,
             "Value": value,
@@ -1029,7 +1037,7 @@ def get_parameters(
 
 def set_parameter(
     name: str,
-    value: str,
+    value: str | list[str],
     *,  # force keyword arguments
     overwrite: bool = False,
     description: str = "",
@@ -1045,8 +1053,8 @@ def set_parameter(
     ----------
     name: str
         The fully qualified name includes the complete hierarchy of the parameter name and name.
-    value: str
-        The parameter value
+    value: str | list[str]
+        The parameter value. A list is joined with commas when parameter_type is StringList
     overwrite: bool, optional
         If the parameter value should be overwritten, False by default
     description: str, optional
@@ -1094,7 +1102,7 @@ def set_parameter(
 
     return provider.set(  # ty: ignore[no-matching-overload]
         name,
-        value,
+        value,  # type: ignore[arg-type]
         parameter_type=parameter_type,  # type: ignore[arg-type]
         overwrite=overwrite,
         tier=tier,

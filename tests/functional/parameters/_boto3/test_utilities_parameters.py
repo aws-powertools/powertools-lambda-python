@@ -839,6 +839,58 @@ def test_ssm_provider_set_parameter_invalidates_cached_value(mock_name, mock_val
         stubber.deactivate()
 
 
+@pytest.mark.parametrize("value", [["a.example.com", "b.example.com"], "a.example.com,b.example.com"])
+def test_ssm_provider_set_parameter_string_list(mock_name, mock_version, config, value):
+    """
+    Test SSMProvider.set() with parameter_type="StringList" sends a comma separated string for a list or a string
+    """
+    # GIVEN a SSMProvider instance
+    provider = parameters.SSMProvider(boto_config=config)
+
+    # Stub the boto3 client, so botocore validates the request
+    stubber = stub.Stubber(provider.client)
+    response = {"Version": mock_version, "Tier": "Standard"}
+    expected_params = {
+        "Name": mock_name,
+        "Value": "a.example.com,b.example.com",
+        "Type": "StringList",
+        "Overwrite": False,
+        "Description": "",
+        "Tier": "Standard",
+    }
+    stubber.add_response("put_parameter", response, expected_params)
+    stubber.activate()
+
+    try:
+        # WHEN setting a StringList parameter
+        result = provider.set(name=mock_name, value=value, parameter_type="StringList")
+
+        # THEN SSM receives the items joined by commas
+        assert result == response
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
+def test_ssm_provider_set_parameter_string_list_item_with_comma(mock_name, config):
+    """
+    Test SSMProvider.set() with parameter_type="StringList" rejects a list item that contains a comma
+    """
+    # GIVEN a SSMProvider instance and no SSM call expected
+    provider = parameters.SSMProvider(boto_config=config)
+    stubber = stub.Stubber(provider.client)
+    stubber.activate()
+
+    try:
+        # WHEN a list item contains a comma, which SSM would read as two items
+        # THEN raise SetParameterError before calling SSM
+        with pytest.raises(parameters.exceptions.SetParameterError, match="cannot contain a comma"):
+            provider.set(name=mock_name, value=["a,b", "c"], parameter_type="StringList")
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
 def test_ssm_provider_set_parameter_invalidates_only_exact_name(mock_name, mock_value, config):
     """
     Test SSMProvider.set() removes every cached transform of the exact name, preserving unrelated entries
