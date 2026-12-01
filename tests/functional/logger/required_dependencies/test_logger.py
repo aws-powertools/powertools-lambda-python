@@ -614,6 +614,19 @@ def test_logger_arbitrary_fields_as_kwargs(stdout, service_name):
     assert "request_id" not in no_extra_fields_log
 
 
+def test_logger_level_as_arbitrary_kwarg(stdout, service_name):
+    # GIVEN Logger is initialized
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN `level` is passed as an arbitrary field in a log message
+    logger.info("order placed", level="gold")
+
+    # THEN the message is logged at INFO, since `level` is a reserved key
+    log = capture_logging_output(stdout)
+    assert log["level"] == "INFO"
+    assert log["message"] == "order placed"
+
+
 def test_logger_log_twice_when_log_filter_isnt_present_and_root_logger_is_setup(monkeypatch, stdout, service_name):
     # GIVEN Lambda configures the root logger with a handler
     root_logger = logging.getLogger()
