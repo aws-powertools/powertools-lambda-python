@@ -1,9 +1,13 @@
+from datetime import datetime, timezone
 from typing import Any
 
 import pytest
 
 from aws_lambda_powertools.utilities.parser import ValidationError, envelopes, parse
-from aws_lambda_powertools.utilities.parser.models import DynamoDBStreamLambdaOnFailureDestinationModel
+from aws_lambda_powertools.utilities.parser.models import (
+    DynamoDBStreamLambdaOnFailureDestinationModel,
+    DynamoDBStreamModel,
+)
 from tests.functional.utils import load_event
 from tests.unit.parser._pydantic.schemas import MyAdvancedDynamoBusiness, MyDynamoBusiness
 
@@ -136,3 +140,30 @@ def test_dynamo_db_stream_lambda_invocation_event(response_context: dict[str, An
     assert parsed_event.response_context.function_error == response_context.get("functionError")
     assert parsed_event.timestamp.strftime("%Y-%m-%dT%H:%M:%SZ") == raw_event["timestamp"]
     assert parsed_event.version == raw_event["version"]
+
+
+def test_dynamo_db_stream_tumbling_window_event():
+    raw_event = load_event("dynamoStreamTumblingWindowEvent.json")
+    parsed_event = DynamoDBStreamModel(**raw_event)
+
+    assert len(parsed_event.Records) == 3
+    assert parsed_event.window is not None
+    assert parsed_event.window.start == datetime(2020, 7, 30, 17, 0, tzinfo=timezone.utc)
+    assert parsed_event.window.end == datetime(2020, 7, 30, 17, 5, tzinfo=timezone.utc)
+    assert parsed_event.state == {"1": "state1"}
+    assert parsed_event.shardId == "shard123456789"
+    assert parsed_event.eventSourceARN == "stream-ARN"
+    assert parsed_event.isFinalInvokeForWindow is False
+    assert parsed_event.isWindowTerminatedEarly is False
+
+
+def test_dynamo_db_stream_event_without_tumbling_window():
+    raw_event = load_event("dynamoStreamEvent.json")
+    parsed_event = DynamoDBStreamModel(**raw_event)
+
+    assert parsed_event.window is None
+    assert parsed_event.state is None
+    assert parsed_event.shardId is None
+    assert parsed_event.eventSourceARN is None
+    assert parsed_event.isFinalInvokeForWindow is None
+    assert parsed_event.isWindowTerminatedEarly is None
