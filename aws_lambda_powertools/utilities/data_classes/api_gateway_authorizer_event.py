@@ -514,6 +514,7 @@ class APIGatewayAuthorizerResponse:
             parsed_arn.stage,
             context,
             usage_identifier_key,
+            partition=parsed_arn.partition,
         )
 
     def _add_route(self, effect: str, http_method: str, resource: str, conditions: list[dict] | None = None):
@@ -667,6 +668,7 @@ class APIGatewayAuthorizerResponseWebSocket(APIGatewayAuthorizerResponse):
             parsed_arn.stage,
             context,
             usage_identifier_key,
+            partition=parsed_arn.partition,
         )
 
     # Note: we need ignore[override] because we are removing the http_method field
