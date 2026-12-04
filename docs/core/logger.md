@@ -497,6 +497,22 @@ By default, the Logger will automatically include the full stack trace in JSON f
     --8<-- "examples/logger/src/logging_stacktrace_output.json"
     ```
 
+#### Logging the call stack
+
+To see how your code reached a log line without raising an exception, pass `stack_info=True`, as in the standard `logging` library. Logger adds the call stack as a string under the `stack_info` key. The key is only present when you ask for it.
+
+=== "logging_stack_info.py"
+
+    ```python hl_lines="8"
+    --8<-- "examples/logger/src/logging_stack_info.py"
+    ```
+
+=== "logging_stack_info_output.json"
+
+    ```json hl_lines="8"
+    --8<-- "examples/logger/src/logging_stack_info_output.json"
+    ```
+
 #### Adding exception notes
 
 You can add notes to exceptions, which `logger.exception` propagates via a new `exception_notes` key in the log line. This works only in [Python 3.11 and later](https://peps.python.org/pep-0678/){target="_blank" rel="nofollow"}.
