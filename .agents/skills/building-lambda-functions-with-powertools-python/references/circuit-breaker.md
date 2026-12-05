@@ -375,6 +375,8 @@ The consecutive-failure counter lives in memory per execution environment, so a 
 
 If the utility cannot reach the persistence store when reading state, it treats the
 circuit as **closed**. A circuit breaker should never become the outage it is meant to prevent.
+If the store fails while electing the prober after the recovery window, the call takes the open-circuit
+path (`on_circuit_open` or `CircuitBreakerOpenError`) and a later call retries the election.
 
 ### Observability with metrics
 
