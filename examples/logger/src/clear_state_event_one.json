@@ -7,7 +7,7 @@
     "special_key": "debug_key",
     "cold_start": true,
     "function_name": "test",
-    "function_memory_size": 128,
+    "function_memory_size": "128",
     "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
     "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72"
 }

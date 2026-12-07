@@ -104,7 +104,7 @@ def lambda_handler(event: dict, context: LambdaContext) -> str:
         "service": "payment",
         "cold_start": true,
         "function_name": "test",
-        "function_memory_size": 128,
+        "function_memory_size": "128",
         "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
         "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72"
     },
@@ -119,7 +119,7 @@ def lambda_handler(event: dict, context: LambdaContext) -> str:
         "service": "payment",
         "cold_start": true,
         "function_name": "test",
-        "function_memory_size": 128,
+        "function_memory_size": "128",
         "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
         "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72"
     }
@@ -132,7 +132,7 @@ When used, this will include the following keys:
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | **cold_start**: `bool`          | `false`                                                                                              |
 | **function_name** `str`         | `example-powertools-HelloWorldFunction-1P1Z6B39FLU73`                                                |
-| **function_memory_size**: `int` | `128`                                                                                                |
+| **function_memory_size**: `str` | `128`                                                                                                |
 | **function_arn**: `str`         | `arn:aws:lambda:eu-west-1:012345678910:function:example-powertools-HelloWorldFunction-1P1Z6B39FLU73` |
 | **function_request_id**: `str`  | `899856cb-83d1-40d7-8611-9e78f15f32f4`                                                               |
 
@@ -200,7 +200,7 @@ def lambda_handler(event: dict, context: LambdaContext) -> str:
     "service": "payment",
     "cold_start": true,
     "function_name": "test",
-    "function_memory_size": 128,
+    "function_memory_size": "128",
     "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
     "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72",
     "correlation_id": "correlation_id_value"
@@ -294,7 +294,7 @@ def lambda_handler(event: dict, context: LambdaContext) -> str:
     "service": "payment",
     "cold_start": true,
     "function_name": "test",
-    "function_memory_size": 128,
+    "function_memory_size": "128",
     "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
     "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72",
     "correlation_id": "correlation_id_value"
@@ -600,7 +600,7 @@ def lambda_handler(event: dict, context: LambdaContext) -> str:
     "special_key": "debug_key",
     "cold_start": true,
     "function_name": "test",
-    "function_memory_size": 128,
+    "function_memory_size": "128",
     "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
     "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72"
 }
@@ -617,7 +617,7 @@ def lambda_handler(event: dict, context: LambdaContext) -> str:
     "service": "payment",
     "cold_start": false,
     "function_name": "test",
-    "function_memory_size": 128,
+    "function_memory_size": "128",
     "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
     "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72"
 }
@@ -1603,7 +1603,7 @@ def inject_payment_id(context):
     "service": "payment",
     "cold_start": true,
     "function_name": "test",
-    "function_memory_size": 128,
+    "function_memory_size": "128",
     "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
     "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72",
     "payment_id": "968adaae-a211-47af-bda3-eed3ca2c0ed0"
@@ -1684,7 +1684,7 @@ def lambda_handler(event: dict, context: LambdaContext):
         "service": "payment",
         "cold_start": true,
         "function_name": "test",
-        "function_memory_size": 128,
+        "function_memory_size": "128",
         "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
         "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72",
         "sampling_rate": 0.1
@@ -1697,7 +1697,7 @@ def lambda_handler(event: dict, context: LambdaContext):
         "service": "payment",
         "cold_start": true,
         "function_name": "test",
-        "function_memory_size": 128,
+        "function_memory_size": "128",
         "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
         "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72",
         "sampling_rate": 0.1
@@ -1808,6 +1808,8 @@ stateDiagram-v2
 For inheritance, Logger uses `child` parameter to ensure we don't compete with its parents config. We name child Loggers following Python's convention: _`{service}`.`{filename}`_.
 
 Changes are bidirectional between parents and loggers. That is, appending a key in a child or parent will ensure both have them. This means, having the same `service` name is important when instantiating them.
+
+A child Logger without a `level` follows its parent's log level, including later changes from `setLevel()` and sampling. Pass `level` to give a child its own log level.
 
 **logging_inheritance_good.py**
 
@@ -2178,7 +2180,7 @@ def lambda_handler(event, context):
     "my_default_key": "test",
     "cold_start": true,
     "function_name": "test",
-    "function_memory_size": 128,
+    "function_memory_size": "128",
     "function_arn": "arn:aws:lambda:eu-west-1:12345678910:function:test",
     "function_request_id": "52fdfc07-2182-154f-163f-5f0f9a621d72"
 }
