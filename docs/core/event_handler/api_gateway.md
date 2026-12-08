@@ -1267,6 +1267,8 @@ You can enable debug mode via `debug` param, or via `POWERTOOLS_DEV` [environmen
 
 This will enable full tracebacks errors in the response, print request and responses, and set CORS in development mode.
 
+When printing the request, the values of the `Authorization`, `Proxy-Authorization`, `Cookie` and `X-Api-Key` headers, and of the HTTP API `cookies` field, are replaced with `*****`. Header names, other headers and the body are printed as received.
+
 ???+ danger
     This might reveal sensitive information in your logs, use it sparingly.
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -1345,6 +1346,69 @@ def test_debug_print_event(capsys):
     assert "\n" in out
     output: str = out.split("\n")[0]
     assert json.loads(output) == event
+
+
+@pytest.mark.parametrize(
+    "resolver, event",
+    [
+        pytest.param(
+            APIGatewayRestResolver,
+            {
+                "path": "/foo",
+                "httpMethod": "GET",
+                "headers": {
+                    "Host": "api.example.invalid",
+                    "Authorization": "Bearer invented-token-DO-NOT-USE",
+                    "Cookie": "session=invented-cookie-DO-NOT-USE",
+                    "x-api-key": "invented-apikey-DO-NOT-USE",
+                },
+                "multiValueHeaders": {
+                    "Host": ["api.example.invalid"],
+                    "Authorization": ["Bearer invented-token-DO-NOT-USE"],
+                    "Cookie": ["session=invented-cookie-DO-NOT-USE"],
+                    "x-api-key": ["invented-apikey-DO-NOT-USE"],
+                },
+            },
+            id="rest-api",
+        ),
+        pytest.param(
+            APIGatewayHttpResolver,
+            {
+                "version": "2.0",
+                "rawPath": "/foo",
+                "headers": {
+                    "host": "api.example.invalid",
+                    "authorization": "Bearer invented-token-DO-NOT-USE",
+                    "x-api-key": "invented-apikey-DO-NOT-USE",
+                },
+                "cookies": ["session=invented-cookie-DO-NOT-USE"],
+                "requestContext": {"http": {"method": "GET"}, "stage": "$default"},
+            },
+            id="http-api",
+        ),
+    ],
+)
+@pytest.mark.parametrize("use_async", [False, True], ids=["resolve", "resolve_async"])
+def test_debug_print_event_masks_credentials(capsys, resolver, event, use_async):
+    # GIVEN debug is True
+    app = resolver(debug=True)
+    original_event = deepcopy(event)
+
+    # WHEN calling resolve with credentials in headers and cookies
+    if use_async:
+        asyncio.run(app.resolve_async(event, None))
+    else:
+        app.resolve(event, None)
+
+    # THEN the printed event keeps every header name but none of the credentials
+    out, _ = capsys.readouterr()
+    printed = json.loads(out.split("\n")[0])
+    assert "DO-NOT-USE" not in out
+    assert printed["headers"].keys() == event["headers"].keys()
+    assert "api.example.invalid" in printed["headers"].values()
+
+    # AND the event itself is left untouched
+    assert event == original_event
 
 
 @pytest.mark.parametrize(

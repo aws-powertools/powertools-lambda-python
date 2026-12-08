@@ -76,6 +76,22 @@ _NAMED_GROUP_BOUNDARY_PATTERN = rf"(?P\1[{_SAFE_URI}{_UNSAFE_URI}\\w]+)"
 _ROUTE_REGEX = "^{}$"
 _JSON_DUMP_CALL = partial(json.dumps, separators=(",", ":"), cls=Encoder)
 _ALB_MAX_RESPONSE_SIZE = 1024 * 1024
+_DEBUG_MASKED_HEADERS = frozenset({"authorization", "proxy-authorization", "cookie", "x-api-key"})
+_DEBUG_MASK = "*****"
+
+
+def _mask_event_for_debug(event: dict) -> dict:
+    masked = dict(event)
+    for key in ("headers", "multiValueHeaders"):
+        headers = event.get(key)
+        if isinstance(headers, dict):
+            masked[key] = {
+                name: _DEBUG_MASK if name.lower() in _DEBUG_MASKED_HEADERS else value for name, value in headers.items()
+            }
+    if event.get("cookies"):
+        masked["cookies"] = [_DEBUG_MASK for _ in event["cookies"]]
+    return masked
+
 
 ResponseEventT = TypeVar("ResponseEventT", bound=BaseProxyEvent)
 ResponseT = TypeVar("ResponseT")
@@ -2657,7 +2673,7 @@ class ApiGatewayResolver(BaseRouter):
             event = event.raw_event
 
         if self._debug:
-            print(self._serializer(cast(dict, event)))
+            print(self._serializer(_mask_event_for_debug(cast(dict, event))))
 
         # Populate router(s) dependencies without keeping a reference to each registered router
         BaseRouter.current_event = self._to_proxy_event(cast(dict, event))
@@ -2720,7 +2736,7 @@ class ApiGatewayResolver(BaseRouter):
             event = event.raw_event
 
         if self._debug:
-            print(self._serializer(cast(dict, event)))
+            print(self._serializer(_mask_event_for_debug(cast(dict, event))))
 
         BaseRouter.current_event = self._to_proxy_event(cast(dict, event))
         BaseRouter.lambda_context = context
