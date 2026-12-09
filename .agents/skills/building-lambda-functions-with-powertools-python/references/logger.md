@@ -953,6 +953,41 @@ def lambda_handler(event: dict, context: LambdaContext) -> str:
  }
 ```
 
+#### Logging the call stack
+
+To see how your code reached a log line without raising an exception, pass `stack_info=True`, as in the standard `logging` library. Logger adds the call stack as a string under the `stack_info` key. The key is only present when you ask for it.
+
+**logging_stack_info.py**
+
+```python
+from aws_lambda_powertools import Logger
+from aws_lambda_powertools.utilities.typing import LambdaContext
+
+logger = Logger()
+
+def charge_customer(order_id: str) -> None:
+    logger.info("Charging customer", order_id=order_id, stack_info=True)
+
+def lambda_handler(event: dict, context: LambdaContext) -> str:
+    charge_customer(order_id=event["order_id"])
+
+    return "hello world"
+```
+
+**logging_stack_info_output.json**
+
+```json
+{
+    "level": "INFO",
+    "location": "charge_customer:8",
+    "message": "Charging customer",
+    "timestamp": "2026-12-02 14:18:49,255+0000",
+    "service": "service_undefined",
+    "order_id": "ord-123",
+    "stack_info": "Stack (most recent call last):\n  File \"/var/task/app.py\", line 12, in lambda_handler\n    charge_customer(order_id=event[\"order_id\"])\n  File \"/var/task/app.py\", line 8, in charge_customer\n    logger.info(\"Charging customer\", order_id=order_id, stack_info=True)"
+}
+```
+
 #### Adding exception notes
 
 You can add notes to exceptions, which `logger.exception` propagates via a new `exception_notes` key in the log line. This works only in [Python 3.11 and later](https://peps.python.org/pep-0678/).
