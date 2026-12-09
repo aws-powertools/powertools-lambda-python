@@ -617,8 +617,8 @@ def lambda_handler(event: ConsumerRecords, context: LambdaContext):
 | `timestamp_type` | Timestamp type (CREATE_TIME or LOG_APPEND_TIME) | Data lineage verification |
 | `headers` | Key-value pairs attached to the message | Cross-cutting concerns like correlation IDs |
 | `key` | Deserialized message key | Customer ID or entity identifier |
-| `value` | Deserialized message content | The actual business data |
-| `original_value` | Base64-encoded original message value | Debugging or custom deserialization |
+| `value` | Deserialized message content, or `None` for a tombstone record | The actual business data |
+| `original_value` | Base64-encoded original message value, or `None` for a tombstone record | Debugging or custom deserialization |
 | `original_key` | Base64-encoded original message key | Debugging or custom deserialization |
 | `value_schema_metadata` | Metadata about the value schema like `schemaId` and `dataFormat` | Data format and schemaId propagated when integrating with Schema Registry |
 | `key_schema_metadata` | Metadata about the key schema like `schemaId` and `dataFormat` | Data format and schemaId propagated when integrating with Schema Registry |
