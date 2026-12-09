@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 from typing import TYPE_CHECKING, NamedTuple
 from unittest import mock
 
@@ -725,3 +726,136 @@ def test_ignore_endpoints_mocked_provider(mock_add_ignored: MagicMock, provider_
     tracer.ignore_endpoint(hostname="https://foo.com/")
     # THEN don't call xray add_ignored
     assert mock_add_ignored.call_count == 0
+
+
+@pytest.mark.asyncio
+async def test_tracer_async_generator_keeps_subsegment_open_while_iterating(mocker, provider_stub):
+    # GIVEN tracer is initialized with a provider that records when the subsegment opens and closes
+    events = []
+    subsegment = mocker.MagicMock()
+
+    @contextlib.asynccontextmanager
+    async def in_subsegment_async(name=None, **kwargs):
+        events.append("open")
+        yield subsegment
+        events.append("close")
+
+    tracer = Tracer(provider=provider_stub(in_subsegment_async=in_subsegment_async), service="booking")
+
+    # WHEN capture_method decorator is used on an async generator function
+    @tracer.capture_method
+    async def fetch_pages():
+        yield "page 1"
+        yield "page 2"
+
+    async for page in fetch_pages():
+        events.append(page)
+
+    # THEN the subsegment stays open while the caller iterates
+    # and no generator object is added as response metadata
+    assert events == ["open", "page 1", "page 2", "close"]
+    assert subsegment.put_metadata.call_count == 0
+
+
+@pytest.mark.asyncio
+async def test_tracer_async_generator_exception_metadata(provider_stub, in_subsegment_mock):
+    # GIVEN tracer is initialized
+    provider = provider_stub(in_subsegment_async=in_subsegment_mock.in_subsegment)
+    tracer = Tracer(provider=provider, service="booking")
+
+    # WHEN an async generator decorated with capture_method raises while iterating
+    @tracer.capture_method
+    async def fetch_pages():
+        yield "page 1"
+        raise ValueError("test")
+
+    with pytest.raises(ValueError):
+        _ = [page async for page in fetch_pages()]
+
+    # THEN we should add the exception using method name as key plus error
+    put_metadata_mock_args = in_subsegment_mock.put_metadata.call_args[1]
+    assert (
+        put_metadata_mock_args["key"]
+        == f"{MODULE_PREFIX}.test_tracer_async_generator_exception_metadata.locals.fetch_pages error"
+    )
+    assert put_metadata_mock_args["namespace"] == "booking"
+    assert isinstance(put_metadata_mock_args["value"], ValueError)
+
+
+@pytest.mark.asyncio
+async def test_tracer_async_context_manager_over_capture_method(provider_stub, in_subsegment_mock):
+    # GIVEN tracer is initialized
+    provider = provider_stub(in_subsegment_async=in_subsegment_mock.in_subsegment)
+    tracer = Tracer(provider=provider, service="booking")
+    cleanup = []
+
+    # WHEN asynccontextmanager wraps a method decorated with capture_method
+    @contextlib.asynccontextmanager
+    @tracer.capture_method
+    async def collect_payment():
+        try:
+            yield "receipt"
+        except KeyError:
+            cleanup.append("handled")
+            raise
+
+    # THEN an exception raised in the with block reaches the generator, as it does without tracing
+    with pytest.raises(KeyError):
+        async with collect_payment() as receipt:
+            assert receipt == "receipt"
+            raise KeyError("missing")
+
+    assert cleanup == ["handled"]
+    assert isinstance(in_subsegment_mock.put_metadata.call_args[1]["value"], KeyError)
+
+
+@pytest.mark.asyncio
+async def test_tracer_capture_method_over_async_context_manager(mocker, provider_stub):
+    # GIVEN tracer is initialized with a provider that records when the subsegment opens and closes
+    events = []
+    subsegment = mocker.MagicMock()
+
+    @contextlib.asynccontextmanager
+    async def in_subsegment_async(name=None, **kwargs):
+        events.append("open")
+        yield subsegment
+        events.append("close")
+
+    tracer = Tracer(provider=provider_stub(in_subsegment_async=in_subsegment_async), service="booking")
+
+    # WHEN capture_method decorates an async context manager
+    @tracer.capture_method
+    @contextlib.asynccontextmanager
+    async def collect_payment():
+        yield "receipt"
+
+    async with collect_payment() as receipt:
+        events.append(receipt)
+
+    # THEN the subsegment stays open inside the with block
+    # and the yielded value is added as response metadata
+    assert events == ["open", "receipt", "close"]
+    assert subsegment.put_metadata.call_args[1]["value"] == "receipt"
+
+
+@pytest.mark.asyncio
+async def test_tracer_wrapped_async_generator_that_is_not_a_context_manager(provider_stub, in_subsegment_mock):
+    # GIVEN tracer is initialized
+    provider = provider_stub(in_subsegment=in_subsegment_mock.in_subsegment)
+    tracer = Tracer(provider=provider, service="booking")
+
+    def passthrough(func):
+        @functools.wraps(func)
+        def wrapper(*args, **kwargs):
+            return func(*args, **kwargs)
+
+        return wrapper
+
+    # WHEN capture_method decorates a plain wrapper around an async generator
+    @tracer.capture_method
+    @passthrough
+    async def fetch_pages():
+        yield "page 1"
+
+    # THEN the wrapper is still called like a regular function and the generator works
+    assert [page async for page in fetch_pages()] == ["page 1"]
