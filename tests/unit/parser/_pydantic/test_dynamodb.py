@@ -3,7 +3,10 @@ from typing import Any
 import pytest
 
 from aws_lambda_powertools.utilities.parser import ValidationError, envelopes, parse
-from aws_lambda_powertools.utilities.parser.models import DynamoDBStreamLambdaOnFailureDestinationModel
+from aws_lambda_powertools.utilities.parser.models import (
+    DynamoDBStreamLambdaOnFailureDestinationModel,
+    DynamoDBStreamModel,
+)
 from tests.functional.utils import load_event
 from tests.unit.parser._pydantic.schemas import MyAdvancedDynamoBusiness, MyDynamoBusiness
 
@@ -136,3 +139,22 @@ def test_dynamo_db_stream_lambda_invocation_event(response_context: dict[str, An
     assert parsed_event.response_context.function_error == response_context.get("functionError")
     assert parsed_event.timestamp.strftime("%Y-%m-%dT%H:%M:%SZ") == raw_event["timestamp"]
     assert parsed_event.version == raw_event["version"]
+
+
+def test_dynamo_db_stream_decodes_binary_attributes():
+    # GIVEN a stream event where binary attributes are base64 strings, as Lambda delivers them
+    raw_event = load_event("dynamoStreamEvent.json")
+    raw_new_image = raw_event["Records"][0]["dynamodb"]["NewImage"]
+    raw_new_image["Data"] = {"B": "AAEC"}
+    raw_new_image["Tags"] = {"BS": ["U3Vubnk=", "UmFpbnk="]}
+
+    # WHEN parsing it with the DynamoDB stream model
+    parsed_event: DynamoDBStreamModel = parse(event=raw_event, model=DynamoDBStreamModel)
+
+    # THEN binary attributes are bytes, as stored in DynamoDB
+    assert parsed_event.Records[0].dynamodb.NewImage == {
+        "Message": "New item!",
+        "Id": 101,
+        "Data": b"\x00\x01\x02",
+        "Tags": {b"Sunny", b"Rainy"},
+    }

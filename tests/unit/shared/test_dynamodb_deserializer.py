@@ -138,3 +138,17 @@ def test_deserializer_keeps_distinct_number_set_values():
 def test_deserializer_normalization_preserves_overflow_errors():
     with pytest.raises(Overflow):
         TypeDeserializer().deserialize({"N": "1" * 38 + "00E+9999999"})
+
+
+def test_deserializer_decodes_base64_binary_from_stream_json():
+    # GIVEN binary attributes as Lambda delivers them in a DynamoDB stream event: base64 strings
+    deserializer = TypeDeserializer()
+
+    # WHEN deserializing them
+    # THEN we get the raw bytes, not the base64 text
+    assert deserializer.deserialize({"B": "AAEC"}) == b"\x00\x01\x02"
+    assert deserializer.deserialize({"BS": ["U3Vubnk=", "UmFpbnk="]}) == {b"Sunny", b"Rainy"}
+
+
+def test_deserializer_keeps_binary_already_in_bytes():
+    assert TypeDeserializer().deserialize({"B": b"\x00"}) == b"\x00"
