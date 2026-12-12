@@ -114,6 +114,12 @@ class BasePartialProcessor(ABC):
         """
         raise NotImplementedError()
 
+    async def _async_process_records(self) -> list[tuple]:
+        """
+        Call instance's async handler for each record concurrently.
+        """
+        return list(await asyncio.gather(*[self._async_process_record(record) for record in self.records]))
+
     def async_process(self) -> list[tuple]:
         """
         Async call instance's handler for each record.
@@ -122,15 +128,12 @@ class BasePartialProcessor(ABC):
         ----
 
         We keep the outer function synchronous to prevent making Lambda handler async, so to not impact
-        customers' existing middlewares. Instead, we create an async closure to handle asynchrony.
+        customers' existing middlewares. Instead, we create a coroutine to handle asynchrony.
 
         We also handle edge cases like Lambda container thaw by getting an existing or creating an event loop.
 
         See: https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html#runtimes-lifecycle-shutdown
         """
-
-        async def async_process_closure():
-            return list(await asyncio.gather(*[self._async_process_record(record) for record in self.records]))
 
         # WARNING
         # Do not use "asyncio.run(async_process())" due to Lambda container thaws/freeze, otherwise we might get "Event Loop is closed" # noqa: E501
@@ -141,7 +144,7 @@ class BasePartialProcessor(ABC):
 
         # Let's prime the coroutine and decide
         # whether we create an event loop (Lambda) or schedule it as usual (non-Lambda)
-        coro = async_process_closure()
+        coro = self._async_process_records()
         if os.getenv(constants.LAMBDA_TASK_ROOT_ENV):
             # Python 3.14+ will raise RuntimeError if get_event_loop() is called when there's no running loop
             # We need to handle both cases: existing loop (container reuse) and no loop (cold start)
