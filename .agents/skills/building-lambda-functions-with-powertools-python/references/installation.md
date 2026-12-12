@@ -3,10 +3,6 @@
 
 Source of truth: https://docs.powertools.aws.dev/lambda/python/latest/getting-started/install/
 
-> **Note: Python 3.15**
-
-Support is in preparation. Dependency compatibility and Lambda validation are tracked in [#8543](https://github.com/aws-powertools/powertools-lambda-python/issues/8543). Python 3.15 layers and SAR applications are not yet published.
-
 ## Package manager
 
 Most features use Python standard library and the AWS SDK _(boto3)_ that are available in the AWS Lambda runtime.
@@ -89,7 +85,7 @@ uv add --prerelease allow "aws-lambda-powertools"
 
 [Lambda Layer](https://docs.aws.amazon.com/lambda/latest/dg/configuration-layers.html) is a .zip file archive that contains pre-packaged dependencies. We compile and optimize all dependencies for both x86_64 and ARM architectures.
 
-Replace `{region}` with your AWS region (e.g., `eu-west-1`) and `{python_version}` with a currently supported runtime: `python310`, `python311`, `python312`, `python313`, or `python314`. Python 3.9 layers stopped at layer version 27.
+Replace `{region}` with your AWS region (e.g., `eu-west-1`) and `{python_version}` with a currently supported runtime: `python310`, `python311`, `python312`, `python313`, `python314`, or `python315`. Python 3.9 layers stopped at layer version 27.
 
 Layer ARNs per region, runtime and architecture are listed on the installation page: https://docs.powertools.aws.dev/lambda/python/latest/getting-started/install/. The version suffix changes with every release, so always copy it from there.
 
@@ -119,6 +115,10 @@ Layer ARNs per region, runtime and architecture are listed on the installation p
 
 Layer ARNs per region, runtime and architecture are listed on the installation page: https://docs.powertools.aws.dev/lambda/python/latest/getting-started/install/. The version suffix changes with every release, so always copy it from there.
 
+**Python 3.15**
+
+Layer ARNs per region, runtime and architecture are listed on the installation page: https://docs.powertools.aws.dev/lambda/python/latest/getting-started/install/. The version suffix changes with every release, so always copy it from there.
+
 **arm64**
 
 > **Note: Click to expand and copy any regional Lambda Layer ARN**
@@ -140,6 +140,10 @@ Layer ARNs per region, runtime and architecture are listed on the installation p
 Layer ARNs per region, runtime and architecture are listed on the installation page: https://docs.powertools.aws.dev/lambda/python/latest/getting-started/install/. The version suffix changes with every release, so always copy it from there.
 
 **Python 3.14**
+
+Layer ARNs per region, runtime and architecture are listed on the installation page: https://docs.powertools.aws.dev/lambda/python/latest/getting-started/install/. The version suffix changes with every release, so always copy it from there.
+
+**Python 3.15**
 
 Layer ARNs per region, runtime and architecture are listed on the installation page: https://docs.powertools.aws.dev/lambda/python/latest/getting-started/install/. The version suffix changes with every release, so always copy it from there.
 
@@ -340,11 +344,13 @@ SAR deploys a CloudFormation stack with a copy of our Lambda Layer in your accou
 | 3.12 | x86_64 | [aws-lambda-powertools-python-layer-v3-python312-x86-64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python312-x86-64) |
 | 3.13 | x86_64 | [aws-lambda-powertools-python-layer-v3-python313-x86-64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python313-x86-64) |
 | 3.14 | x86_64 | [aws-lambda-powertools-python-layer-v3-python314-x86-64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python314-x86-64) |
+| 3.15 | x86_64 | [aws-lambda-powertools-python-layer-v3-python315-x86-64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python315-x86-64) |
 | 3.10 | ARM64 | [aws-lambda-powertools-python-layer-v3-python310-arm64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python310-arm64) |
 | 3.11 | ARM64 | [aws-lambda-powertools-python-layer-v3-python311-arm64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python311-arm64) |
 | 3.12 | ARM64 | [aws-lambda-powertools-python-layer-v3-python312-arm64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python312-arm64) |
 | 3.13 | ARM64 | [aws-lambda-powertools-python-layer-v3-python313-arm64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python313-arm64) |
 | 3.14 | ARM64 | [aws-lambda-powertools-python-layer-v3-python314-arm64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python314-arm64) |
+| 3.15 | ARM64 | [aws-lambda-powertools-python-layer-v3-python315-arm64](https://serverlessrepo.aws.amazon.com/applications/eu-west-1/057560766410/aws-lambda-powertools-python-layer-v3-python315-arm64) |
 
 > **Note: SAR Infrastructure as Code examples**
 
