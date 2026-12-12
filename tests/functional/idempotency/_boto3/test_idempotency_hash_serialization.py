@@ -238,6 +238,63 @@ def test_new_types_support_persistent_replay_and_payload_validation(
         stubber.assert_no_pending_responses()
 
 
+def test_bytes_and_its_base64_string_do_not_collide(
+    persistence_store,
+    lambda_context,
+    timestamp_future,
+):
+    """A bytes payload and its base64 string are different inputs and must not share an idempotency key (#8975)."""
+    bytes_prepared = {"__bytes__": "aGVsbG8="}
+    executions = []
+
+    config = IdempotencyConfig(
+        event_key_jmespath="value",
+        payload_validation_jmespath="value",
+        lambda_context=lambda_context,
+        use_local_cache=False,
+    )
+
+    @idempotent_function(
+        data_keyword_argument="payload",
+        persistence_store=persistence_store,
+        config=config,
+        key_prefix="orders",
+    )
+    def process(payload):
+        executions.append(payload)
+        return {"status": "executed"}
+
+    def _expected_update(prepared):
+        expected = build_idempotency_update_item_stub(prepared, {"status": "executed"})
+        expected["Key"]["id"] = {"S": f"orders#{hash_idempotency_key(prepared)}"}
+        expected["ExpressionAttributeNames"]["#validation_key"] = "validation"
+        expected["ExpressionAttributeValues"][":validation_key"] = {
+            "S": hash_idempotency_key(prepared),
+        }
+        expected["UpdateExpression"] += ", #validation_key = :validation_key"
+        return expected
+
+    with stub.Stubber(persistence_store.client) as stubber:
+        stubber.add_response("put_item", {}, _expected_put(bytes_prepared, bytes_prepared))
+        stubber.add_response("update_item", {}, _expected_update(bytes_prepared))
+        stubber.add_response("put_item", {}, _expected_put("aGVsbG8=", "aGVsbG8="))
+        stubber.add_response("update_item", {}, _expected_update("aGVsbG8="))
+        stubber.add_client_error(
+            "put_item",
+            "ConditionalCheckFailedException",
+            modeled_fields=_completed_record(bytes_prepared, bytes_prepared, timestamp_future),
+            expected_params=_expected_put(bytes_prepared, bytes_prepared),
+        )
+
+        assert process(payload=Payload("order-1", b"hello")) == {"status": "executed"}
+        assert process(payload=Payload("order-1", "aGVsbG8=")) == {"status": "executed"}
+        assert len(executions) == 2
+        assert process(payload=Payload("order-1", b"hello")) == {"status": "already processed"}
+        assert len(executions) == 2
+
+        stubber.assert_no_pending_responses()
+
+
 @pytest.mark.parametrize("value", [complex(1, 2)], ids=["complex"])
 def test_unsupported_key_types_still_raise(persistence_store, lambda_context, value):
     @idempotent_function(
@@ -283,7 +340,7 @@ def test_set_frozenset_and_bytes_support(
     prepared_value = {
         "tags": ["a", "b", "c"],
         "frozen_tags": ["y", "z"],
-        "token": "c2VjcmV0LXRva2Vu",
+        "token": {"__bytes__": "c2VjcmV0LXRva2Vu"},
     }
 
     config = IdempotencyConfig(
