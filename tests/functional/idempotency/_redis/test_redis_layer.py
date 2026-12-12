@@ -318,6 +318,41 @@ def test_redis_orphan_record_lock(orphan_record, valid_record):
     )
 
 
+def test_redis_orphan_recovery_does_not_overwrite_completed_record(orphan_record, valid_record):
+    # Given a caller that read the orphan and stalls before taking the lock,
+    # while another caller recovers it, completes, and its lock expires
+    client = MockRedis(host="localhost", port="63005")
+    layer_b = CachePersistenceLayer(client=client)
+    layer_b._put_in_progress_record(orphan_record)
+
+    completed_record = DataRecord(
+        idempotency_key="test_orphan_key",
+        status=STATUS_CONSTANTS["COMPLETED"],
+        expiry_timestamp=int(datetime.datetime.now().timestamp()) + 3600,
+        response_data='{"result": "from B"}',
+    )
+
+    class StalledLayer(CachePersistenceLayer):
+        def _acquire_lock(self, name):
+            # While this caller was stalled, B recovered the orphan and
+            # completed it; B's lock has since expired.
+            layer_b._put_in_progress_record(valid_record)
+            layer_b._update_record(completed_record)
+            client.delete(f"{name}:lock")
+            return super()._acquire_lock(name)
+
+    layer_a = StalledLayer(client=client)
+
+    # When the stalled caller resumes and takes the lock
+    # Then it must not overwrite B's completed record
+    with pytest.raises(IdempotencyItemAlreadyExistsError):
+        layer_a._put_in_progress_record(valid_record)
+
+    stored_record = layer_b._get_record("test_orphan_key")
+    assert stored_record.status == STATUS_CONSTANTS["COMPLETED"]
+    assert stored_record.response_data == '{"result": "from B"}'
+
+
 @mock.patch("aws_lambda_powertools.utilities.idempotency.persistence.redis.redis", MockRedis())
 def test_redis_in_progress_record_missing_expiry_is_not_treated_as_orphan(in_progress_record_missing_expiry):
     layer = RedisCachePersistenceLayer(host="host")
