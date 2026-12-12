@@ -140,6 +140,8 @@ Here's a table with their related scalar as a quick reference:
 | **AWSDateTime**  | `scalar_types_utils.aws_datetime`  | `2022-07-08T15:11:00.189Z`             |
 | **AWSTimestamp** | `scalar_types_utils.aws_timestamp` | `1657293060`                           |
 
+The `aws_date`, `aws_time` and `aws_datetime` functions take an optional `timezone_offset` in hours, which can be fractional for timezones that are not on a whole hour—for example, `aws_datetime(5.5)` for India Standard Time (`UTC+05:30`) returns a value such as `2022-07-08T20:41:00.189+05:30:00`.
+
 ## Advanced
 
 ### Nested mappings
