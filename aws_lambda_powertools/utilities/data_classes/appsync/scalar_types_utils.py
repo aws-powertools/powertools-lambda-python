@@ -3,7 +3,7 @@ import time
 import uuid
 
 
-def _formatted_time(now: dt.date, fmt: str, timezone_offset: int) -> str:
+def _formatted_time(now: dt.date, fmt: str, timezone_offset: float) -> str:
     """String formatted time with optional timezone offset
 
     Parameters
@@ -12,15 +12,19 @@ def _formatted_time(now: dt.date, fmt: str, timezone_offset: int) -> str:
         Current datetime with zero timezone offset
     fmt : str
         Data format before adding timezone offset
-    timezone_offset : int
-        Timezone offset in hours, defaults to 0
+    timezone_offset : float
+        Timezone offset in hours, defaults to 0. Fractional hours are supported,
+        e.g. 5.5 for UTC+05:30, and the offset is rounded to the nearest second.
     Returns
     -------
     str
         Returns string formatted time with optional timezone offset
     """
-    if timezone_offset != 0:
-        now = now + dt.timedelta(hours=timezone_offset)
+    # Shift the clock and build the suffix from the same whole-second offset, so the two always agree
+    offset_seconds = round(timezone_offset * 3600)
+
+    if offset_seconds != 0:
+        now = now + dt.timedelta(seconds=offset_seconds)
 
     datetime_str = now.strftime(fmt)
     if fmt.endswith(".%f"):
@@ -29,9 +33,11 @@ def _formatted_time(now: dt.date, fmt: str, timezone_offset: int) -> str:
     if timezone_offset == 0:
         postfix = "Z"
     else:
-        postfix = "+" if timezone_offset > 0 else "-"
-        postfix += str(abs(timezone_offset)).zfill(2)
-        postfix += ":00:00"
+        # A zero offset has no sign, so an offset that rounds to zero is always "+00:00:00", never "-00:00:00"
+        postfix = "+" if offset_seconds >= 0 else "-"
+        hours, remainder = divmod(abs(offset_seconds), 3600)
+        minutes, seconds = divmod(remainder, 60)
+        postfix += f"{hours:02d}:{minutes:02d}:{seconds:02d}"
 
     return datetime_str + postfix
 
@@ -42,13 +48,14 @@ def make_id() -> str:
     return str(uuid.uuid4())
 
 
-def aws_date(timezone_offset: int = 0) -> str:
+def aws_date(timezone_offset: float = 0) -> str:
     """AWSDate - An extended ISO 8601 date string in the format YYYY-MM-DD.
 
     Parameters
     ----------
-    timezone_offset : int
-        Timezone offset, defaults to 0
+    timezone_offset : float
+        Timezone offset in hours, defaults to 0. Fractional hours are supported,
+        e.g. 5.5 for UTC+05:30
 
     Returns
     -------
@@ -58,13 +65,14 @@ def aws_date(timezone_offset: int = 0) -> str:
     return _formatted_time(dt.datetime.now(dt.timezone.utc), "%Y-%m-%d", timezone_offset)
 
 
-def aws_time(timezone_offset: int = 0) -> str:
+def aws_time(timezone_offset: float = 0) -> str:
     """AWSTime - An extended ISO 8601 time string in the format hh:mm:ss.sss.
 
     Parameters
     ----------
-    timezone_offset : int
-        Timezone offset, defaults to 0
+    timezone_offset : float
+        Timezone offset in hours, defaults to 0. Fractional hours are supported,
+        e.g. 5.5 for UTC+05:30
 
     Returns
     -------
@@ -74,13 +82,14 @@ def aws_time(timezone_offset: int = 0) -> str:
     return _formatted_time(dt.datetime.now(dt.timezone.utc), "%H:%M:%S.%f", timezone_offset)
 
 
-def aws_datetime(timezone_offset: int = 0) -> str:
+def aws_datetime(timezone_offset: float = 0) -> str:
     """AWSDateTime - An extended ISO 8601 date and time string in the format YYYY-MM-DDThh:mm:ss.sssZ.
 
     Parameters
     ----------
-    timezone_offset : int
-        Timezone offset, defaults to 0
+    timezone_offset : float
+        Timezone offset in hours, defaults to 0. Fractional hours are supported,
+        e.g. 5.5 for UTC+05:30
 
     Returns
     -------
