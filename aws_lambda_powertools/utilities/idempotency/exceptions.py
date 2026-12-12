@@ -70,6 +70,10 @@ class IdempotencyValidationError(BaseError):
     Payload does not match stored idempotency record
     """
 
+    def __init__(self, *args: str | Exception | None, old_data_record: DataRecord | None = None):
+        self.old_data_record = old_data_record
+        super().__init__(*args)
+
 
 class IdempotencyInconsistentStateError(BaseError):
     """
