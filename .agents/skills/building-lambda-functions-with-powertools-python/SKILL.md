@@ -2,7 +2,7 @@
 name: building-lambda-functions-with-powertools-python
 description: Build AWS Lambda functions in Python with Powertools for AWS Lambda (Python), structured logging, tracing, metrics, REST/GraphQL/Bedrock event handlers, idempotency, batch processing, parameters, validation, parsing and more. Use when the user mentions Powertools, imports aws_lambda_powertools, or asks for a Lambda handler with logging, tracing, metrics, API routing, idempotency, batch or SQS/Kinesis/DynamoDB Streams processing, parameter or secret retrieval, event parsing or validation. Not for contributing to the Powertools library itself; that repository has its own AGENTS.md.
 license: MIT-0
-compatibility: Python 3.10 to 3.14, AWS Lambda
+compatibility: Python 3.10 to 3.15, AWS Lambda
 metadata:
   author: aws-powertools
   source: https://github.com/aws-powertools/powertools-lambda-python
