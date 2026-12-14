@@ -7,7 +7,7 @@ managed, and the teardown waits, is idempotent, reports failures and never hides
 from __future__ import annotations
 
 import subprocess
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from aws_cdk.assertions import Match, Template
@@ -23,23 +23,6 @@ def _missing_stack_error() -> ClientError:
         {"Error": {"Code": "ValidationError", "Message": "Stack with id x does not exist"}},
         "DeleteStack",
     )
-
-
-@pytest.fixture
-def cfn():
-    return MagicMock(name="cloudformation")
-
-
-@pytest.fixture
-def aws_session(cfn):
-    """boto3 session that never talks to AWS: STS returns a fixed account, CloudFormation is the mock above."""
-    session = MagicMock(name="session")
-    session.region_name = "us-east-1"
-    sts = MagicMock(name="sts")
-    sts.get_caller_identity.return_value = {"Account": "123456789012"}
-    session.client.side_effect = lambda service: {"sts": sts, "cloudformation": cfn}[service]
-    with patch.object(infrastructure.boto3.session, "Session", return_value=session):
-        yield session
 
 
 @pytest.fixture
