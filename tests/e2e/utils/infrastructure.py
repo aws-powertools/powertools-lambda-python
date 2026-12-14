@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 import boto3
-from aws_cdk import App, CfnOutput, Environment, RemovalPolicy, Stack, aws_logs
+from aws_cdk import App, CfnOutput, Environment, RemovalPolicy, Stack, Tags, aws_logs
 from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_elasticloadbalancingv2 as elbv2
 from aws_cdk.aws_lambda import (
@@ -22,6 +22,7 @@ from aws_cdk.aws_lambda import (
     Runtime,
     Tracing,
 )
+from botocore.exceptions import ClientError, WaiterError
 from filelock import FileLock
 
 from tests.e2e.utils.base import InfrastructureProvider
@@ -41,14 +42,19 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# The CDK app runs in a subprocess that imports the feature module again. The suffix that makes the stack name
+# unique travels through this variable so pytest and CDK agree on the name before anything is deployed,
+# and the teardown can target the right stack even when the deploy fails and no outputs file exists.
+STACK_SUFFIX_ENV = "POWERTOOLS_E2E_STACK_SUFFIX"
+STACK_DELETE_TIMEOUT_SECONDS = 900
+
 
 class BaseInfrastructure(InfrastructureProvider):
-    RANDOM_STACK_VALUE: str = f"{uuid4()}"
-
     def __init__(self) -> None:
         self.feature_path = Path(sys.modules[self.__class__.__module__].__file__).parent  # absolute path to feature
         self.feature_name = self.feature_path.parts[-1].replace("_", "-")  # logger, tracer, event-handler, etc.
-        self.stack_name = f"test{PYTHON_RUNTIME_VERSION}-{self.feature_name}-{self.RANDOM_STACK_VALUE}"
+        self.stack_suffix = os.environ.get(STACK_SUFFIX_ENV) or f"{uuid4()}"
+        self.stack_name = f"test{PYTHON_RUNTIME_VERSION}-{self.feature_name}-{self.stack_suffix}"
         self.stack_outputs: dict[str, str] = {}
         self._foundation: Foundation | None = None
         self._foundation_vpc: ec2.IVpc | None = None
@@ -61,6 +67,7 @@ class BaseInfrastructure(InfrastructureProvider):
 
         self.app = App()
         self.stack = Stack(self.app, self.stack_name, env=Environment(account=self.account_id, region=self.region))
+        self._tag_resources()
 
         # NOTE: Introspect feature details to generate CDK App (_create_temp_cdk_app method), Synth and Deployment
         self._feature_infra_class_name = self.__class__.__name__
@@ -149,6 +156,15 @@ class BaseInfrastructure(InfrastructureProvider):
             fn_name = fn.stem
             fn_name_pascal_case = fn_name.title().replace("_", "")  # basic_handler -> BasicHandler
             logger.debug(f"Creating function: {fn_name_pascal_case}")
+            # The function writes to this group instead of creating its own, so there is exactly one group per
+            # function, it is deleted with the stack, and CloudFormation never races Lambda for the same name.
+            log_group = aws_logs.LogGroup(
+                self.stack,
+                id=f"{fn_name}-lg",
+                retention=aws_logs.RetentionDays.ONE_DAY,
+                removal_policy=RemovalPolicy.DESTROY,
+            )
+
             function_settings = {
                 "id": f"{fn_name}-lambda",
                 "code": source,
@@ -157,18 +173,11 @@ class BaseInfrastructure(InfrastructureProvider):
                 "runtime": self._determine_runtime_version(),
                 "layers": [layer],
                 "architecture": architecture,
+                "log_group": log_group,
                 **function_settings_override,
             }
 
             function = Function(self.stack, **function_settings)
-
-            aws_logs.LogGroup(
-                self.stack,
-                id=f"{fn_name}-lg",
-                log_group_name=f"/aws/lambda/{function.function_name}",
-                retention=aws_logs.RetentionDays.ONE_DAY,
-                removal_policy=RemovalPolicy.DESTROY,
-            )
 
             # CFN Outputs only support hyphen hence pascal case
             self.add_cfn_output(name=fn_name_pascal_case, value=function.function_name, arn=function.function_arn)
@@ -195,14 +204,77 @@ class BaseInfrastructure(InfrastructureProvider):
         )
 
         # CDK launches a background task, so we must wait
-        subprocess.check_output(synth_command, shell=True)
-        subprocess.check_output(deploy_command, shell=True)
+        env = {**os.environ, STACK_SUFFIX_ENV: self.stack_suffix}
+        subprocess.check_output(synth_command, shell=True, env=env)
+        subprocess.check_output(deploy_command, shell=True, env=env)
         return self._read_stack_output()
 
-    def delete(self) -> None:
-        """Delete CloudFormation Stack"""
+    def delete(self, timeout_seconds: int = STACK_DELETE_TIMEOUT_SECONDS) -> None:
+        """Delete the CloudFormation stack and wait until it is gone.
+
+        A stack that no longer exists counts as deleted. A deletion that fails or does not finish within
+        ``timeout_seconds`` raises ``RuntimeError`` naming the stack and the resources that failed, unless
+        another exception is already propagating (a failed deploy or test), in which case the cleanup error
+        is logged and the original exception is left untouched.
+        """
+        original_error = sys.exc_info()[1]
+        try:
+            self._delete_stack(timeout_seconds=timeout_seconds)
+        except Exception as cleanup_error:
+            if original_error is not None:
+                logger.error(f"Cleanup of stack {self.stack_name} failed: {cleanup_error}")
+                return
+            raise
+
+    def _delete_stack(self, timeout_seconds: int) -> None:
         logger.debug(f"Deleting stack: {self.stack_name}")
-        self.cfn.delete_stack(StackName=self.stack_name)
+        try:
+            self.cfn.delete_stack(StackName=self.stack_name)
+        except ClientError as exc:
+            if self._is_missing_stack_error(exc):
+                logger.debug(f"Stack {self.stack_name} does not exist, nothing to delete")
+                return
+            raise
+
+        delay = 15
+        waiter = self.cfn.get_waiter("stack_delete_complete")
+        try:
+            waiter.wait(
+                StackName=self.stack_name,
+                WaiterConfig={"Delay": delay, "MaxAttempts": max(1, timeout_seconds // delay)},
+            )
+        except WaiterError as exc:
+            reasons = self._failed_resource_reasons()
+            raise RuntimeError(
+                f"Stack {self.stack_name} was not deleted within {timeout_seconds}s ({exc.kwargs.get('reason', exc)}). "
+                f"Failed resources: {reasons or 'none reported'}",
+            ) from exc
+
+    def _failed_resource_reasons(self) -> list[str]:
+        try:
+            events = self.cfn.describe_stack_events(StackName=self.stack_name).get("StackEvents", [])
+        except ClientError as exc:
+            if self._is_missing_stack_error(exc):
+                return []
+            raise
+        return [
+            f"{event.get('LogicalResourceId')} ({event.get('ResourceType')}): {event.get('ResourceStatusReason', '')}"
+            for event in events
+            if str(event.get("ResourceStatus", "")).endswith("FAILED")
+        ]
+
+    @staticmethod
+    def _is_missing_stack_error(exc: ClientError) -> bool:
+        error = exc.response.get("Error", {})
+        return error.get("Code") == "ValidationError" and "does not exist" in error.get("Message", "")
+
+    def _tag_resources(self) -> None:
+        """Tag every resource so leftovers can be attributed to a project, runtime, feature and run."""
+        tags = Tags.of(self.stack)
+        tags.add("powertools:project", "aws-lambda-powertools-python-e2e")
+        tags.add("powertools:runtime", PYTHON_RUNTIME_VERSION)
+        tags.add("powertools:feature", self.feature_name)
+        tags.add("powertools:run-id", os.environ.get("GITHUB_RUN_ID", self.stack_suffix))
 
     def _sync_stack_name(self, stack_output: dict):
         """Synchronize initial stack name with CDK final stack name
@@ -216,7 +288,10 @@ class BaseInfrastructure(InfrastructureProvider):
         stack_output : Dict
             CDK CloudFormation Outputs, where the key is the stack name
         """
-        self.stack_name = list(stack_output.keys())[0]
+        deployed_name = list(stack_output.keys())[0]
+        if deployed_name != self.stack_name:
+            logger.warning(f"CDK deployed stack {deployed_name} but pytest expected {self.stack_name}; adopting it")
+            self.stack_name = deployed_name
 
     def _read_stack_output(self):
         content = Path(self._stack_outputs_file).read_text()
