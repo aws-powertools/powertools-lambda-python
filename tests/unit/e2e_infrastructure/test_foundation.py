@@ -157,6 +157,18 @@ def test_runtime_ports_are_a_block_of_ten_per_python_version():
         BaseInfrastructure.runtime_port(10)
 
 
+def test_a_new_runtime_needs_no_foundation_change():
+    # every runtime we could add this decade lands inside the port range the foundation ALB already accepts
+    from tests.e2e.utils.foundation import LISTENER_PORT_RANGE
+
+    low, high = LISTENER_PORT_RANGE
+    for minor in range(10, 40):
+        ports = [BaseInfrastructure.runtime_port(i, minor=minor) for i in range(10)]
+        assert ports == list(range(8000 + minor * 10, 8000 + minor * 10 + 10))
+        assert all(low <= port <= high for port in ports)
+    assert BaseInfrastructure.runtime_port(0, minor=16) == 8160
+
+
 # --- the stacks that used to build the heavy resources ----------------------------------------------------------------
 
 

@@ -31,7 +31,13 @@ from tests.e2e.utils.constants import (
     PYTHON_RUNTIME_VERSION,
     SOURCE_CODE_ROOT_PATH,
 )
-from tests.e2e.utils.foundation import DEFAULT_FOUNDATION_VERSION, FOUNDATION_VERSION_ENV, Foundation, load_foundation
+from tests.e2e.utils.foundation import (
+    DEFAULT_FOUNDATION_VERSION,
+    FOUNDATION_VERSION_ENV,
+    LISTENER_PORT_RANGE,
+    Foundation,
+    load_foundation,
+)
 from tests.e2e.utils.lambda_layer.powertools_layer import LocalLambdaPowertoolsLayer
 
 if TYPE_CHECKING:
@@ -400,11 +406,20 @@ class BaseInfrastructure(InfrastructureProvider):
         )
 
     @staticmethod
-    def runtime_port(index: int) -> int:
-        """A listener port unique to the running Python version: 3.10 owns 8100-8109, 3.15 owns 8150-8159."""
+    def runtime_port(index: int, minor: int | None = None) -> int:
+        """A listener port unique to the running Python version: 3.10 owns 8100-8109, 3.15 owns 8150-8159.
+
+        A new runtime needs no change here or in the foundation: the block follows the interpreter version and
+        the foundation ALB accepts the whole LISTENER_PORT_RANGE.
+        """
         if not 0 <= index < 10:
             raise ValueError("each runtime owns ten listener ports, index must be between 0 and 9")
-        return 8000 + sys.version_info.minor * 10 + index
+        minor = sys.version_info.minor if minor is None else minor
+        port = 8000 + minor * 10 + index
+        low, high = LISTENER_PORT_RANGE
+        if not low <= port <= high:
+            raise ValueError(f"port {port} for Python 3.{minor} is outside the foundation ALB range {low}-{high}")
+        return port
 
     def create_resources(self) -> None:
         """Create any necessary CDK resources. It'll be called before deploy
