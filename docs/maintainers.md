@@ -496,6 +496,16 @@ classDiagram
     BaseInfrastructure <|-- EventHandlerStack : inherit
 ```
 
+### Foundation
+
+Some resources are expensive to create and are not specific to the Python runtime under test: the VPC with its NAT gateway, the security groups, the ElastiCache Serverless cache used by the Redis idempotency tests, and the ALB used by the Event Handler tests. They live in a **foundation stack** (`tests/e2e/foundation`) deployed once per account and region by the [E2E foundation](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/e2e_foundation.yml) workflow, not by pytest.
+
+The foundation publishes what the tests need under a versioned SSM namespace, `/powertools/e2e/foundation/<version>/`: VPC id, subnets, availability zones, the Lambda security group, the cache endpoint and the ALB attributes. `BaseInfrastructure` reads them once and exposes `foundation`, `foundation_vpc()`, `foundation_lambda_security_group()`, `foundation_alb()` and `runtime_port()`. Each runtime owns a block of ten listener ports on the shared ALB (`8100-8109` for 3.10 up to `8150-8159` for 3.15), so the six runtimes run in parallel without colliding.
+
+**Adding a Python runtime** needs nothing in the foundation: `runtime_port()` derives the port block from the interpreter version, so 3.16 gets `8160-8169` on the same ALB, and the cache and VPC are version-agnostic. The per-runtime touchpoints stay where they are today: `_determine_runtime_version()` and the layer's `compatible_runtimes` in `tests/e2e/utils/infrastructure.py`, and the `version` matrix of the E2E workflow.
+
+To change the foundation, deploy a new version next to the current one, point the E2E workflow at it with `POWERTOOLS_E2E_FOUNDATION_VERSION`, and destroy the old version once no run depends on it. The nightly cleanup never touches a stack tagged `powertools:role=foundation`.
+
 ### Authoring a new feature E2E test
 
 Imagine you're going to create E2E for Event Handler feature for the first time. Keep the following mental model when reading:

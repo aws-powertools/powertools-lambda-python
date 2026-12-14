@@ -12,6 +12,8 @@ from uuid import uuid4
 
 import boto3
 from aws_cdk import App, CfnOutput, Environment, RemovalPolicy, Stack, Tags, aws_logs
+from aws_cdk import aws_ec2 as ec2
+from aws_cdk import aws_elasticloadbalancingv2 as elbv2
 from aws_cdk.aws_lambda import (
     Architecture,
     Code,
@@ -28,6 +30,13 @@ from tests.e2e.utils.constants import (
     CDK_OUT_PATH,
     PYTHON_RUNTIME_VERSION,
     SOURCE_CODE_ROOT_PATH,
+)
+from tests.e2e.utils.foundation import (
+    DEFAULT_FOUNDATION_VERSION,
+    FOUNDATION_VERSION_ENV,
+    LISTENER_PORT_RANGE,
+    Foundation,
+    load_foundation,
 )
 from tests.e2e.utils.lambda_layer.powertools_layer import LocalLambdaPowertoolsLayer
 
@@ -53,6 +62,8 @@ class BaseInfrastructure(InfrastructureProvider):
         self.stack_suffix = os.environ.get(STACK_SUFFIX_ENV) or f"{uuid4()}"
         self.stack_name = f"test{PYTHON_RUNTIME_VERSION}-{self.feature_name}-{self.stack_suffix}"
         self.stack_outputs: dict[str, str] = {}
+        self._foundation: Foundation | None = None
+        self._foundation_vpc: ec2.IVpc | None = None
 
         # NOTE: CDK stack account and region are tokens, we need to resolve earlier
         self.session = boto3.session.Session()
@@ -347,6 +358,68 @@ class BaseInfrastructure(InfrastructureProvider):
             return Runtime.PYTHON_3_15
         else:
             raise ValueError(f"Unsupported Python version: {version}")
+
+    # --- foundation: resources deployed once per account and region, see tests/e2e/utils/foundation.py ----------
+
+    @property
+    def foundation(self) -> Foundation:
+        """Network and shared services published in SSM by the foundation stack, read once per instance."""
+        if self._foundation is None:
+            version = os.environ.get(FOUNDATION_VERSION_ENV, DEFAULT_FOUNDATION_VERSION)
+            self._foundation = load_foundation(self.session.client("ssm"), version=version)
+        return self._foundation
+
+    def foundation_vpc(self) -> ec2.IVpc:
+        """The shared VPC, imported from its attributes so no lookup or context file is needed."""
+        if self._foundation_vpc is None:
+            f = self.foundation
+            self._foundation_vpc = ec2.Vpc.from_vpc_attributes(
+                self.stack,
+                "FoundationVpc",
+                vpc_id=f.vpc_id,
+                availability_zones=list(f.availability_zones),
+                private_subnet_ids=list(f.private_subnet_ids),
+                public_subnet_ids=list(f.public_subnet_ids),
+            )
+        return self._foundation_vpc
+
+    def foundation_lambda_security_group(self) -> ec2.ISecurityGroup:
+        return ec2.SecurityGroup.from_security_group_id(
+            self.stack,
+            "FoundationLambdaSecurityGroup",
+            self.foundation.lambda_security_group_id,
+            allow_all_outbound=True,
+        )
+
+    def foundation_alb(self) -> elbv2.IApplicationLoadBalancer:
+        """The shared ALB. Each runtime adds its own listeners on the ports from `runtime_port`."""
+        f = self.foundation
+        return elbv2.ApplicationLoadBalancer.from_application_load_balancer_attributes(
+            self.stack,
+            "FoundationAlb",
+            load_balancer_arn=f.alb_arn,
+            security_group_id=f.alb_security_group_id,
+            load_balancer_dns_name=f.alb_dns_name,
+            load_balancer_canonical_hosted_zone_id=f.alb_canonical_hosted_zone_id,
+            security_group_allows_all_outbound=True,
+            vpc=self.foundation_vpc(),
+        )
+
+    @staticmethod
+    def runtime_port(index: int, minor: int | None = None) -> int:
+        """A listener port unique to the running Python version: 3.10 owns 8100-8109, 3.15 owns 8150-8159.
+
+        A new runtime needs no change here or in the foundation: the block follows the interpreter version and
+        the foundation ALB accepts the whole LISTENER_PORT_RANGE.
+        """
+        if not 0 <= index < 10:
+            raise ValueError("each runtime owns ten listener ports, index must be between 0 and 9")
+        minor = sys.version_info.minor if minor is None else minor
+        port = 8000 + minor * 10 + index
+        low, high = LISTENER_PORT_RANGE
+        if not low <= port <= high:
+            raise ValueError(f"port {port} for Python 3.{minor} is outside the foundation ALB range {low}-{high}")
+        return port
 
     def create_resources(self) -> None:
         """Create any necessary CDK resources. It'll be called before deploy
