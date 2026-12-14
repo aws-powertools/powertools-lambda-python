@@ -7,7 +7,7 @@ managed, and the teardown waits, is idempotent, reports failures and never hides
 from __future__ import annotations
 
 import subprocess
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from aws_cdk.assertions import Match, Template
@@ -23,23 +23,6 @@ def _missing_stack_error() -> ClientError:
         {"Error": {"Code": "ValidationError", "Message": "Stack with id x does not exist"}},
         "DeleteStack",
     )
-
-
-@pytest.fixture
-def cfn():
-    return MagicMock(name="cloudformation")
-
-
-@pytest.fixture
-def aws_session(cfn):
-    """boto3 session that never talks to AWS: STS returns a fixed account, CloudFormation is the mock above."""
-    session = MagicMock(name="session")
-    session.region_name = "us-east-1"
-    sts = MagicMock(name="sts")
-    sts.get_caller_identity.return_value = {"Account": "123456789012"}
-    session.client.side_effect = lambda service: {"sts": sts, "cloudformation": cfn}[service]
-    with patch.object(infrastructure.boto3.session, "Session", return_value=session):
-        yield session
 
 
 @pytest.fixture
@@ -127,7 +110,7 @@ def test_delete_treats_a_missing_stack_as_already_deleted(aws_session, cfn):
     cfn.get_waiter.assert_not_called()
 
 
-def test_delete_reports_the_stack_and_the_failed_resources_on_timeout(aws_session, cfn):
+def test_delete_reports_the_stack_the_failed_and_the_still_deleting_resources_on_timeout(aws_session, cfn):
     cfn.get_waiter.return_value.wait.side_effect = WaiterError(
         name="stack_delete_complete",
         reason="Max attempts exceeded",
@@ -152,7 +135,7 @@ def test_delete_reports_the_stack_and_the_failed_resources_on_timeout(aws_sessio
     message = str(exc.value)
     assert stack.stack_name in message
     assert "MyKMSKey1 (AWS::KMS::Key): Resource handler returned message: key is pending deletion" in message
-    assert "MyVpc" not in message
+    assert "Still deleting: ['MyVpc (AWS::EC2::VPC)']" in message
 
 
 def test_delete_propagates_an_unexpected_cloudformation_error(aws_session, cfn):
