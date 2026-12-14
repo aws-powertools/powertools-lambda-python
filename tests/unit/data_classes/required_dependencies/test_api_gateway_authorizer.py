@@ -273,3 +273,16 @@ def test_parse_api_gateway_arn_with_resource():
     response = authorizer_policy.asdict()
 
     assert mock_event["methodArn"] == response["policyDocument"]["Statement"][0]["Resource"][0]
+
+
+@pytest.mark.parametrize("partition", ["aws", "aws-cn", "aws-us-gov"])
+def test_authorizer_response_from_route_arn_keeps_partition(partition):
+    # GIVEN a method ARN from a non-commercial partition
+    arn = f"arn:{partition}:execute-api:cn-north-1:123456789012:api123/prod/GET/orders"
+
+    # WHEN the response is built with from_route_arn
+    builder = APIGatewayAuthorizerResponse.from_route_arn(arn, principal_id="foo")
+    builder.allow_route(http_method="GET", resource="/orders")
+
+    # THEN the policy resource is the ARN API Gateway sent, partition included
+    assert builder.asdict()["policyDocument"]["Statement"][0]["Resource"] == [arn]
