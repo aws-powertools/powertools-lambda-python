@@ -11,25 +11,22 @@ name: Run end-to-end tests
 #
 # see MAINTAINERS.md#internals for full details on mechanics.
 #
-# Always triggered on new PR merge.
+# Runs when a maintainer adds the `run-e2e` label to a pull request, nightly on `develop`,
+# and on demand before a release. It no longer runs on every push to `develop`: each run deploys
+# dozens of stacks, and back-to-back pushes used to cancel each other mid-deploy and leave them behind.
 
 on:
   workflow_dispatch:
 
-  push:
-    branches:
-      - develop
-      - v3
-    paths:
-      - "aws_lambda_powertools/**"
-      - "tests/e2e/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "mypy.ini"
-      - "parallel_run_e2e.py"
+  schedule:
+    # nightly on develop, 03:00 UTC
+    - cron: "0 3 * * *"
 
-# Maintenance: Add support for triggering on `run-e2e` label
-# and enforce repo origin to prevent abuse
+  # The label is the gate. A maintainer adds it after reading the PR, the same way we approve
+  # workflow runs for first-time contributors, so running the PR head with the test credentials is a
+  # deliberate decision each time. Removing and re-adding the label runs it again.
+  pull_request_target:
+    types: [labeled]
 
 env:
   AWS_DEFAULT_REGION: us-east-1
@@ -49,10 +46,19 @@ jobs:
       fail-fast: false # needed so if a version fails, the others will still be able to complete and cleanup
       matrix:
         version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
-    if: ${{ github.actor != 'dependabot[bot]' && github.repository == 'aws-powertools/powertools-lambda-python' }}
+    if: >-
+      ${{
+        github.actor != 'dependabot[bot]' &&
+        github.repository == 'aws-powertools/powertools-lambda-python' &&
+        (github.event_name != 'pull_request_target' || github.event.label.name == 'run-e2e')
+      }}
     steps:
       - name: "Checkout"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # on a labelled PR, test the PR head; otherwise the branch the workflow ran on
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

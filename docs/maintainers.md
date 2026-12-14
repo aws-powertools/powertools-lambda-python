@@ -321,7 +321,7 @@ You can manually trigger the `pre-release` workflow to publish alpha releases _(
 
 ### Run end to end tests
 
-E2E tests are run on every push to `develop` or manually via [run-e2e-tests workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/run-e2e-tests.yml).
+E2E tests run nightly on `develop`, when a maintainer adds the `run-e2e` label to a pull request, and manually via the [run-e2e-tests workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/run-e2e-tests.yml) before a release. They no longer run on every push to `develop`: each run deploys dozens of stacks, and back-to-back pushes used to cancel each other mid-deploy and leave resources behind.
 
 To run locally, you need [AWS CDK CLI](https://docs.aws.amazon.com/cdk/v2/guide/getting_started.html#getting_started_prerequisites) and an [account bootstrapped](https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping.html) (`cdk bootstrap`). With a default AWS CLI profile configured, or `AWS_PROFILE` environment variable set, run `make e2e tests`.
 
