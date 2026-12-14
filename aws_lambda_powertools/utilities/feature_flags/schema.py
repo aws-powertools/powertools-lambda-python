@@ -576,7 +576,7 @@ class ConditionsValidator(BaseValidator):
         timezone = timezone or "UTC"
 
         if not isinstance(timezone, str):
-            raise SchemaValidationError(f"'TIMEZONE' must be a string, rule={str}")
+            raise SchemaValidationError(f"'TIMEZONE' must be a string, rule={rule}")
 
         # try to see if the timezone string corresponds to any known timezone
         if not tz.gettz(timezone):
