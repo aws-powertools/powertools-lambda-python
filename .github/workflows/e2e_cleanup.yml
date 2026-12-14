@@ -57,7 +57,7 @@ jobs:
         with:
           python-version: "3.14"
       - name: Install dependencies
-        run: uv sync --locked --only-group dev
+        run: uv sync --locked --no-build --only-group dev
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -71,4 +71,4 @@ jobs:
         run: |
           ARGS="--max-age-hours ${MAX_AGE_HOURS}"
           if [ "${DRY_RUN}" = "true" ]; then ARGS="${ARGS} --dry-run"; fi
-          uv run --locked python -m tests.e2e.utils.cleanup ${ARGS}
+          uv run --locked --no-build python -m tests.e2e.utils.cleanup ${ARGS}
