@@ -62,8 +62,8 @@ jobs:
           node-version: "20.10.0"
       - name: Install CDK CLI and dependencies
         run: |
-          npm ci
-          npx cdk --version
+          npm ci --ignore-scripts
+          ./node_modules/.bin/cdk --version
           uv sync --locked --no-build
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -77,7 +77,7 @@ jobs:
           ACTION: ${{ inputs.action }}
         run: |
           if [ "${ACTION}" = "deploy" ]; then
-            npx cdk deploy --app "uv run --locked --no-build python -m tests.e2e.foundation.app" --require-approval=never --method=direct
+            ./node_modules/.bin/cdk deploy --app "uv run --locked --no-build python -m tests.e2e.foundation.app" --require-approval=never --method=direct
           else
-            npx cdk destroy --app "uv run --locked --no-build python -m tests.e2e.foundation.app" --force
+            ./node_modules/.bin/cdk destroy --app "uv run --locked --no-build python -m tests.e2e.foundation.app" --force
           fi
