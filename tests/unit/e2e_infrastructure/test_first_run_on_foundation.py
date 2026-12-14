@@ -96,7 +96,7 @@ def test_event_handler_deploy_waits_for_every_alb_listener(aws_session):
 # --- what is slow versus what is stuck ------------------------------------------------------------------------------
 
 
-def test_delete_timeout_reports_only_the_latest_status_of_each_resource(aws_session, cfn):
+def test_delete_leaves_a_slow_but_progressing_deletion_to_finish(aws_session, cfn, caplog):
     from botocore.exceptions import WaiterError
 
     from tests.e2e.idempotency_redis.infrastructure import IdempotencyRedisServerlessStack
@@ -124,14 +124,30 @@ def test_delete_timeout_reports_only_the_latest_status_of_each_resource(aws_sess
         ],
     }
 
-    with pytest.raises(RuntimeError) as exc:
-        IdempotencyRedisServerlessStack().delete(timeout_seconds=30)
+    with caplog.at_level("WARNING"):
+        IdempotencyRedisServerlessStack().delete(timeout_seconds=30)  # no exception: slow is not stuck
 
-    message = str(exc.value)
-    assert "Failed resources: none reported" in message
+    message = caplog.text
+    assert "is still deleting after 30s" in message
     assert "Still deleting: ['Fn (AWS::Lambda::Function)']" in message
     assert "Role" not in message
     assert "the-stack" not in message
+
+
+def test_delete_still_fails_when_nothing_is_progressing(aws_session, cfn):
+    from botocore.exceptions import WaiterError
+
+    from tests.e2e.idempotency_redis.infrastructure import IdempotencyRedisServerlessStack
+
+    cfn.get_waiter.return_value.wait.side_effect = WaiterError(
+        name="stack_delete_complete",
+        reason="Max attempts exceeded",
+        last_response={},
+    )
+    cfn.describe_stack_events.return_value = {"StackEvents": []}
+
+    with pytest.raises(RuntimeError, match="Failed resources: none reported. Still deleting: none"):
+        IdempotencyRedisServerlessStack().delete(timeout_seconds=30)
 
 
 def test_http_fetcher_sets_a_timeout_so_a_dropped_connection_is_retried_not_waited_on():
