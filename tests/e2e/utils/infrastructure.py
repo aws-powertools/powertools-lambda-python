@@ -250,24 +250,38 @@ class BaseInfrastructure(InfrastructureProvider):
                 WaiterConfig={"Delay": delay, "MaxAttempts": max(1, timeout_seconds // delay)},
             )
         except WaiterError as exc:
-            reasons = self._failed_resource_reasons()
+            failed, pending = self._resource_status_after_timeout()
             raise RuntimeError(
                 f"Stack {self.stack_name} was not deleted within {timeout_seconds}s ({exc.kwargs.get('reason', exc)}). "
-                f"Failed resources: {reasons or 'none reported'}",
+                f"Failed resources: {failed or 'none reported'}. Still deleting: {pending or 'none'}",
             ) from exc
 
-    def _failed_resource_reasons(self) -> list[str]:
+    def _resource_status_after_timeout(self) -> tuple[list[str], list[str]]:
+        """Resources that failed to delete, and resources still being deleted, from the latest event of each.
+
+        The second list is what tells a slow deletion (a Lambda function in a VPC, a KMS key) from a stuck one.
+        """
         try:
             events = self.cfn.describe_stack_events(StackName=self.stack_name).get("StackEvents", [])
         except ClientError as exc:
             if self._is_missing_stack_error(exc):
-                return []
+                return [], []
             raise
-        return [
-            f"{event.get('LogicalResourceId')} ({event.get('ResourceType')}): {event.get('ResourceStatusReason', '')}"
-            for event in events
-            if str(event.get("ResourceStatus", "")).endswith("FAILED")
-        ]
+
+        failed: list[str] = []
+        pending: list[str] = []
+        seen: set[str] = set()
+        for event in events:  # newest first
+            logical_id = str(event.get("LogicalResourceId"))
+            if logical_id in seen or event.get("ResourceType") == "AWS::CloudFormation::Stack":
+                continue
+            seen.add(logical_id)
+            status = str(event.get("ResourceStatus", ""))
+            if status.endswith("FAILED"):
+                failed.append(f"{logical_id} ({event.get('ResourceType')}): {event.get('ResourceStatusReason', '')}")
+            elif status.endswith("IN_PROGRESS"):
+                pending.append(f"{logical_id} ({event.get('ResourceType')})")
+        return failed, pending
 
     @staticmethod
     def _is_missing_stack_error(exc: ClientError) -> bool:

@@ -91,3 +91,57 @@ def test_event_handler_deploy_waits_for_every_alb_listener(aws_session):
         ("alb.example.com", 8141),
         ("alb.example.com", 8142),
     ]
+
+
+# --- what is slow versus what is stuck ------------------------------------------------------------------------------
+
+
+def test_delete_timeout_reports_only_the_latest_status_of_each_resource(aws_session, cfn):
+    from botocore.exceptions import WaiterError
+
+    from tests.e2e.idempotency_redis.infrastructure import IdempotencyRedisServerlessStack
+
+    cfn.get_waiter.return_value.wait.side_effect = WaiterError(
+        name="stack_delete_complete",
+        reason="Max attempts exceeded",
+        last_response={},
+    )
+    cfn.describe_stack_events.return_value = {
+        "StackEvents": [  # newest first, as CloudFormation returns them
+            {
+                "LogicalResourceId": "the-stack",
+                "ResourceType": "AWS::CloudFormation::Stack",
+                "ResourceStatus": "DELETE_IN_PROGRESS",
+            },
+            {
+                "LogicalResourceId": "Fn",
+                "ResourceType": "AWS::Lambda::Function",
+                "ResourceStatus": "DELETE_IN_PROGRESS",
+            },
+            {"LogicalResourceId": "Role", "ResourceType": "AWS::IAM::Role", "ResourceStatus": "DELETE_COMPLETE"},
+            {"LogicalResourceId": "Role", "ResourceType": "AWS::IAM::Role", "ResourceStatus": "DELETE_IN_PROGRESS"},
+            {"LogicalResourceId": "Fn", "ResourceType": "AWS::Lambda::Function", "ResourceStatus": "CREATE_COMPLETE"},
+        ],
+    }
+
+    with pytest.raises(RuntimeError) as exc:
+        IdempotencyRedisServerlessStack().delete(timeout_seconds=30)
+
+    message = str(exc.value)
+    assert "Failed resources: none reported" in message
+    assert "Still deleting: ['Fn (AWS::Lambda::Function)']" in message
+    assert "Role" not in message
+    assert "the-stack" not in message
+
+
+def test_http_fetcher_sets_a_timeout_so_a_dropped_connection_is_retried_not_waited_on():
+    from unittest.mock import patch as mock_patch
+
+    from requests import Request
+
+    from tests.e2e.utils.data_fetcher import common
+
+    with mock_patch.object(common.requests, "Session") as session_cls:
+        common.get_http_response(Request("GET", "http://alb.example.com:8140/todos"))
+
+    assert session_cls.return_value.send.call_args.kwargs["timeout"] == (10, 30)
