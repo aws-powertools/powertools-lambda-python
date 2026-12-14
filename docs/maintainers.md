@@ -506,6 +506,8 @@ The foundation publishes what the tests need under a versioned SSM namespace, `/
 
 To change the foundation, deploy a new version next to the current one, point the E2E workflow at it with `POWERTOOLS_E2E_FOUNDATION_VERSION`, and destroy the old version once no run depends on it. The nightly cleanup never touches a stack tagged `powertools:role=foundation`.
 
+The same [cleanup workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/e2e_cleanup.yml) also deletes log groups named `testV3*` or `/aws/lambda/testV3*` older than a day. Lambda delivers logs a few seconds late, so the last events of a deleted function recreate its log group after the stack removed it, and the functions CDK adds for bucket deployments never get a managed log group. Dispatch it with `dry_run=true` to see what it would delete.
+
 ### Authoring a new feature E2E test
 
 Imagine you're going to create E2E for Event Handler feature for the first time. Keep the following mental model when reading:

@@ -1,4 +1,5 @@
-"""The E2E cleanup only removes tagged, stale, non-foundation stacks, and keeps going when one deletion fails."""
+"""The E2E cleanup only removes tagged, stale, non-foundation stacks and E2E-prefixed, stale log groups, and keeps
+going when one deletion fails."""
 
 from __future__ import annotations
 
@@ -87,5 +88,72 @@ def test_main_exit_code_reflects_failures():
     cfn = _cfn([old])
     cfn.get_waiter.return_value.wait.side_effect = WaiterError(name="x", reason="timeout", last_response={})
 
-    assert cleanup.main(["--max-age-hours", "24"], cfn=cfn) == 1
-    assert cleanup.main(["--dry-run"], cfn=_cfn([dict(old)])) == 0
+    assert cleanup.main(["--max-age-hours", "24"], cfn=cfn, logs=_logs([])) == 1
+    assert cleanup.main(["--dry-run"], cfn=_cfn([dict(old)]), logs=_logs([])) == 0
+
+
+# --- log groups ------------------------------------------------------------------------------------------------------
+
+
+def _group(name, hours_old):
+    return {"logGroupName": name, "creationTime": int((NOW - timedelta(hours=hours_old)).timestamp() * 1000)}
+
+
+def _logs(groups):
+    """CloudWatch Logs client whose describe_log_groups honours the name prefix it was asked for."""
+    logs = MagicMock(name="logs")
+    logs.get_paginator.return_value.paginate.side_effect = lambda logGroupNamePrefix: [
+        {"logGroups": [g for g in groups if g["logGroupName"].startswith(logGroupNamePrefix)]},
+    ]
+    return logs
+
+
+def test_only_e2e_prefixed_old_log_groups_are_candidates():
+    logs = _logs(
+        [
+            _group("testV312-data-masking-f0b9910b-basichandlerlg579CF0A1-7ps4HFQE5ogD", 30),
+            _group("/aws/lambda/testV315-streaming-7c24b3-CustomS3AutoDeleteObject-XqQKvsVpNVX6", 48),
+            _group("testV314-logger-fresh-basichandlerlg-abc", 1),  # a run may still be using it
+            _group("/aws/lambda/some-other-function", 100),  # not ours
+            _group("powertools-e2e-foundation-v1-something", 100),  # not ours either
+        ],
+    )
+
+    stale = cleanup.find_stale_log_groups(logs, now=NOW, max_age_hours=24)
+
+    assert [g.name for g in stale] == [
+        "/aws/lambda/testV315-streaming-7c24b3-CustomS3AutoDeleteObject-XqQKvsVpNVX6",
+        "testV312-data-masking-f0b9910b-basichandlerlg579CF0A1-7ps4HFQE5ogD",
+    ]
+    prefixes = [call.kwargs["logGroupNamePrefix"] for call in logs.get_paginator.return_value.paginate.call_args_list]
+    assert prefixes == ["testV3", "/aws/lambda/testV3"]
+
+
+def test_log_group_dry_run_deletes_nothing():
+    logs = _logs([])
+    groups = [cleanup.StaleLogGroup(name="testV310-x", created_at=NOW - timedelta(hours=30))]
+
+    assert cleanup.delete_log_groups(logs, groups, dry_run=True) == []
+    logs.delete_log_group.assert_not_called()
+
+
+def test_log_group_deletion_reports_failures_and_keeps_going():
+    logs = _logs([])
+    logs.delete_log_group.side_effect = [Exception("boom"), None]
+    groups = [
+        cleanup.StaleLogGroup(name="testV310-a", created_at=NOW - timedelta(hours=30)),
+        cleanup.StaleLogGroup(name="testV310-b", created_at=NOW - timedelta(hours=30)),
+    ]
+
+    assert cleanup.delete_log_groups(logs, groups) == ["testV310-a"]
+    assert logs.delete_log_group.call_count == 2
+
+
+def test_main_deletes_log_groups_after_stacks_and_counts_their_failures():
+    old = _group("testV310-leftover", 30)
+    old["creationTime"] = int((datetime.now(timezone.utc) - timedelta(hours=30)).timestamp() * 1000)
+    logs = _logs([old])
+    logs.delete_log_group.side_effect = Exception("boom")
+
+    assert cleanup.main([], cfn=_cfn([]), logs=logs) == 1
+    assert cleanup.main(["--dry-run"], cfn=_cfn([]), logs=_logs([dict(old)])) == 0
