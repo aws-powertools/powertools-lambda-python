@@ -733,7 +733,7 @@ wheels = [
 
 [[package]]
 name = "cdklabs-generative-ai-cdk-constructs"
-version = "0.1.320"
+version = "0.1.323"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aws-cdk-lib" },
@@ -742,9 +742,9 @@ dependencies = [
     { name = "jsii" },
     { name = "publication" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8d/97/36df07900fbf917999df3372856161b80fa3ff935b57df4bdad5fad7d185/cdklabs_generative_ai_cdk_constructs-0.1.320.tar.gz", hash = "sha256:e020e7f12efe34e6d20b6c936ecb8d62dc410044452a9a2226feaba8a5eb07e3", size = 2154654, upload-time = "2026-09-01T23:58:25.117Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/f1/82/dafd14f6d14572ad0df0aa9fc0dc489b73d4089940997b8af61f1986e3d3/cdklabs_generative_ai_cdk_constructs-0.1.323.tar.gz", hash = "sha256:ee91923b39e1bde9f3aaa8ede1fa5bb30211e217c74e3c41922eaf94a6c9047b", size = 2221214, upload-time = "2026-12-08T19:58:40.277Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3b/40/010c086ba8948a8ac5d336f4218fd25fd365f804b2ec9d89dc7074928fbb/cdklabs_generative_ai_cdk_constructs-0.1.320-py3-none-any.whl", hash = "sha256:4a20926b7cd6d201d60526feebc94562c287065e02312cc896b7f4eb7ceccda2", size = 2181060, upload-time = "2026-09-01T23:58:23.339Z" },
+    { url = "https://files.pythonhosted.org/packages/14/5a/f678c47bf57e7bd93c369eebfce03c5db0676c9b04d1b04ab47f9b10614c/cdklabs_generative_ai_cdk_constructs-0.1.323-py3-none-any.whl", hash = "sha256:062498fe96bfb4cd16cb99467034a78f5c220873a8f8121007210e7dfd75f931", size = 2232032, upload-time = "2026-12-08T19:58:38.313Z" },
 ]
 
 [[package]]
