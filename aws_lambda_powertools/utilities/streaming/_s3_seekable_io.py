@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import logging
+import warnings
 from typing import IO, TYPE_CHECKING, Any, TypeVar
 
 import boto3
@@ -10,6 +11,7 @@ from botocore.exceptions import ClientError
 from aws_lambda_powertools.shared import user_agent
 from aws_lambda_powertools.utilities.streaming.compat import PowertoolsStreamingBody
 from aws_lambda_powertools.utilities.streaming.constants import MESSAGE_STREAM_NOT_WRITABLE
+from aws_lambda_powertools.warnings import PowertoolsUserWarning
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -123,11 +125,17 @@ class _S3SeekableIO(IO[bytes]):
         """
         current_position = self._position
 
-        # Same rules as io.BytesIO: a negative absolute position is an error, and a relative seek
-        # stops at the start of the object, so S3 never receives a negative Range
+        # A position before the start of the object stops at 0, so S3 never receives a negative Range.
+        # io.BytesIO raises for a negative absolute position; we warn now and raise in the next major (ADR 0006).
         if whence == io.SEEK_SET:
             if offset < 0:
-                raise ValueError(f"negative seek value {offset}")
+                warnings.warn(
+                    f"Negative seek position {offset} is treated as 0. "
+                    "This will raise ValueError in the next major version.",
+                    category=PowertoolsUserWarning,
+                    stacklevel=3,  # past S3Object.seek, to the caller's line
+                )
+                offset = 0
             self._position = offset
         elif whence == io.SEEK_CUR:
             self._position = max(0, self._position + offset)

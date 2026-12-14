@@ -10,6 +10,7 @@ from botocore.exceptions import ClientError
 from aws_lambda_powertools.utilities.streaming import S3Object
 from aws_lambda_powertools.utilities.streaming._s3_seekable_io import _S3SeekableIO
 from aws_lambda_powertools.utilities.streaming.compat import PowertoolsStreamingBody
+from aws_lambda_powertools.warnings import PowertoolsUserWarning
 
 
 @pytest.fixture
@@ -337,15 +338,23 @@ def test_write(s3_seekable_obj):
         s3_seekable_obj.write(b"data")
 
 
-def test_seek_set_negative_offset_raises(s3_client):
-    # GIVEN an S3Object at the start of the object
+def test_seek_set_negative_offset_warns_and_reads_from_zero(s3_client, s3_client_stub):
+    # GIVEN an S3Object positioned at byte 5
     obj = S3Object(bucket="bucket", key="key", boto3_client=s3_client)
+    obj.seek(5, io.SEEK_SET)
+    s3_client_stub.add_response(
+        "get_object",
+        {"Body": PowertoolsStreamingBody(raw_stream=io.BytesIO(b"0123456789"), content_length=10)},
+        {"Bucket": "bucket", "Key": "key", "Range": "bytes=0-"},
+    )
 
     # WHEN seeking to a negative absolute position
-    # THEN it raises like a regular file and keeps the current position
-    with pytest.raises(ValueError, match="negative seek value -5"):
-        obj.seek(-5, io.SEEK_SET)
-    assert obj.tell() == 0
+    # THEN it warns, the position stops at 0 and the next read asks S3 for the object from the start
+    with pytest.warns(PowertoolsUserWarning, match="Negative seek position -5 is treated as 0") as warning:
+        assert obj.seek(-5, io.SEEK_SET) == 0
+    assert warning[0].filename == __file__
+    assert obj.read() == b"0123456789"
+    s3_client_stub.assert_no_pending_responses()
 
 
 def test_seek_cur_before_start_stops_at_zero(s3_client):
