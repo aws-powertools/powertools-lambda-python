@@ -64,7 +64,7 @@ jobs:
         run: |
           npm ci
           npx cdk --version
-          make dev-quality-code
+          uv sync --locked --no-build
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
@@ -77,7 +77,7 @@ jobs:
           ACTION: ${{ inputs.action }}
         run: |
           if [ "${ACTION}" = "deploy" ]; then
-            npx cdk deploy --app "uv run --locked python -m tests.e2e.foundation.app" --require-approval=never --method=direct
+            npx cdk deploy --app "uv run --locked --no-build python -m tests.e2e.foundation.app" --require-approval=never --method=direct
           else
-            npx cdk destroy --app "uv run --locked python -m tests.e2e.foundation.app" --force
+            npx cdk destroy --app "uv run --locked --no-build python -m tests.e2e.foundation.app" --force
           fi
