@@ -11,22 +11,25 @@ name: Run end-to-end tests
 #
 # see MAINTAINERS.md#internals for full details on mechanics.
 #
-# Runs when a maintainer adds the `run-e2e` label to a pull request, nightly on `develop`,
-# and on demand before a release. It no longer runs on every push to `develop`: each run deploys
-# dozens of stacks, and back-to-back pushes used to cancel each other mid-deploy and leave them behind.
+# Runs nightly on `develop`, and on demand: either on the branch you dispatch it from, or against a pull
+# request by passing its number. It no longer runs on every push to `develop`: each run deploys dozens of
+# stacks, and back-to-back pushes used to cancel each other mid-deploy and leave them behind.
+#
+# Running a pull request's code with the test account credentials is a deliberate, manual decision by a
+# maintainer every time, which is why there is no pull_request_target trigger here.
 
 on:
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to test (leave empty to test the branch you dispatch from)"
+        type: string
+        required: false
+        default: ""
 
   schedule:
     # nightly on develop, 03:00 UTC
     - cron: "0 3 * * *"
-
-  # The label is the gate. A maintainer adds it after reading the PR, the same way we approve
-  # workflow runs for first-time contributors, so running the PR head with the test credentials is a
-  # deliberate decision each time. Removing and re-adding the label runs it again.
-  pull_request_target:
-    types: [labeled]
 
 env:
   AWS_DEFAULT_REGION: us-east-1
@@ -46,18 +49,13 @@ jobs:
       fail-fast: false # needed so if a version fails, the others will still be able to complete and cleanup
       matrix:
         version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
-    if: >-
-      ${{
-        github.actor != 'dependabot[bot]' &&
-        github.repository == 'aws-powertools/powertools-lambda-python' &&
-        (github.event_name != 'pull_request_target' || github.event.label.name == 'run-e2e')
-      }}
+    if: ${{ github.actor != 'dependabot[bot]' && github.repository == 'aws-powertools/powertools-lambda-python' }}
     steps:
       - name: "Checkout"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
         with:
-          # on a labelled PR, test the PR head; otherwise the branch the workflow ran on
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # a maintainer asked for a specific pull request; otherwise the ref the workflow was dispatched or scheduled on
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/head', inputs.pr_number) || github.sha }}
           persist-credentials: false
       - name: Set up uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
