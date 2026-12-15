@@ -74,6 +74,8 @@ all = [
     "aws-xray-sdk (>=2.8.0,<3.0.0)",
     "fastjsonschema (>=2.14.5,<3.0.0)",
     "aws-encryption-sdk (>=4.0.5,<5.0.0)",
+    # aws-encryption-sdk imports six without declaring it; botocore 1.45 lets python-dateutil 4 in, which no longer brings it
+    "six (>=1.16.0,<2.0.0)",
     "jsonpath-ng (>=1.6.0,<2.0.0)",
     "pyjwt (>=2.14.0,<3.0.0)",
     "cryptography (>=50.0.1,<52.0.0)",
@@ -87,6 +89,8 @@ datadog = [
 ]
 datamasking = [
     "aws-encryption-sdk (>=4.0.5,<5.0.0)",
+    # aws-encryption-sdk imports six without declaring it; botocore 1.45 lets python-dateutil 4 in, which no longer brings it
+    "six (>=1.16.0,<2.0.0)",
     "jsonpath-ng (>=1.6.0,<2.0.0)",
 ]
 kafka-consumer-avro = [
