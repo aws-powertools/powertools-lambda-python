@@ -1,19 +1,56 @@
 from __future__ import annotations
 
+import socket
+import time
+
 from aws_cdk import CfnOutput, Duration
 from aws_cdk import aws_apigateway as apigwv1
 from aws_cdk import aws_apigatewayv2_alpha as apigwv2
 from aws_cdk import aws_apigatewayv2_authorizers_alpha as apigwv2authorizers
 from aws_cdk import aws_apigatewayv2_integrations_alpha as apigwv2integrations
-from aws_cdk import aws_ec2 as ec2
 from aws_cdk import aws_elasticloadbalancingv2 as elbv2
 from aws_cdk import aws_elasticloadbalancingv2_targets as targets
 from aws_cdk.aws_lambda import Function, FunctionUrlAuthType
 
 from tests.e2e.utils.infrastructure import BaseInfrastructure
 
+LISTENER_READY_TIMEOUT_SECONDS = 300
+LISTENER_POLL_INTERVAL_SECONDS = 5.0
+
+
+def wait_for_listener(
+    host: str,
+    port: int,
+    timeout_seconds: float = LISTENER_READY_TIMEOUT_SECONDS,
+    interval_seconds: float = LISTENER_POLL_INTERVAL_SECONDS,
+) -> None:
+    """Block until the load balancer accepts TCP connections on `port`.
+
+    A listener added to an ALB that already exists takes up to a couple of minutes to serve traffic, and until
+    then the ALB refuses the connection. When each stack created its own ALB this wait was hidden inside the
+    deploy; with the shared foundation ALB the stack is complete seconds after the listener is created.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    while True:
+        try:
+            with socket.create_connection((host, port), timeout=interval_seconds):
+                return
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                raise TimeoutError(
+                    f"ALB listener {host}:{port} did not accept connections within {timeout_seconds:.0f}s",
+                ) from exc
+            time.sleep(interval_seconds)
+
 
 class EventHandlerStack(BaseInfrastructure):
+    def deploy(self) -> dict[str, str]:
+        outputs = super().deploy()
+        for key, value in outputs.items():
+            if key.startswith("ALB") and key.endswith("ListenerPort"):
+                wait_for_listener(outputs["ALBDnsName"], int(value))
+        return outputs
+
     def create_resources(self):
         functions = self.create_lambda_functions(function_props={"timeout": Duration.seconds(10)})
 
@@ -31,32 +68,27 @@ class EventHandlerStack(BaseInfrastructure):
         self._create_lambda_function_url(function=functions["LambdaFunctionUrlHandler"])
 
     def _create_alb(self, function: list[Function]):
-        vpc = ec2.Vpc.from_lookup(
-            self.stack,
-            "VPC",
-            is_default=True,
-            region=self.region,
-        )
-
-        alb = elbv2.ApplicationLoadBalancer(self.stack, "ALB", vpc=vpc, internet_facing=True)
-        CfnOutput(self.stack, "ALBDnsName", value=alb.load_balancer_dns_name)
+        # The ALB is shared (foundation stack). Each runtime owns a block of ports, so six runtimes can add their
+        # listeners at the same time without colliding; the tests read the ports from the stack outputs.
+        alb = self.foundation_alb()
+        CfnOutput(self.stack, "ALBDnsName", value=self.foundation.alb_dns_name)
 
         # Function with Body
-        self._create_alb_listener(alb=alb, name="Basic", port=80, function=function[0])
+        self._create_alb_listener(alb=alb, name="Basic", port=self.runtime_port(0), function=function[0])
         self._create_alb_listener(
             alb=alb,
             name="MultiValueHeader",
-            port=8080,
+            port=self.runtime_port(1),
             function=function[0],
             attributes={"lambda.multi_value_headers.enabled": "true"},
         )
 
         # Function without Body
-        self._create_alb_listener(alb=alb, name="BasicWithoutBody", port=8081, function=function[1])
+        self._create_alb_listener(alb=alb, name="BasicWithoutBody", port=self.runtime_port(2), function=function[1])
 
     def _create_alb_listener(
         self,
-        alb: elbv2.ApplicationLoadBalancer,
+        alb: elbv2.IApplicationLoadBalancer,
         name: str,
         port: int,
         function: Function,
