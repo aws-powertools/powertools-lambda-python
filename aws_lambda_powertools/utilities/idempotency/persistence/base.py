@@ -264,7 +264,10 @@ class BasePersistenceLayer(ABC):
                 data_hash = self._get_hashed_payload(data=data_payload)
 
             if stored_data_record.payload_hash != data_hash:
-                raise IdempotencyValidationError("Payload does not match stored record for this event key")
+                raise IdempotencyValidationError(
+                    "Payload does not match stored record for this event key",
+                    old_data_record=stored_data_record,
+                )
 
     def _get_expiry_timestamp(self) -> int:
         """

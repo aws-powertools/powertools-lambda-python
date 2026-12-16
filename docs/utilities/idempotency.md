@@ -917,7 +917,7 @@ With **`payload_validation_jmespath`**, you can provide an additional JMESPath e
 In this example, the **`user_id`** and **`product_id`** keys are used as the payload to generate the idempotency key, as per **`event_key_jmespath`** parameter.
 
 ???+ note
-    If we try to send the same request but with a different amount, we will raise **`IdempotencyValidationError`**.
+    If we try to send the same request but with a different amount, we will raise **`IdempotencyValidationError`**. The exception carries the record stored in the persistence store as **`old_data_record`**, so you can inspect it without fetching it again.
 
 Without payload validation, we would have returned the same result as we did for the initial request. Since we're also returning an amount in the response, this could be quite confusing for the client.
 

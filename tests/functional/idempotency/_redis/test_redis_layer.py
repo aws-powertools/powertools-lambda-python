@@ -613,8 +613,13 @@ def test_idempotent_function_and_lambda_handler_redis_validation(
     # Given idempotency record already in Redis
     # When we modified the payload where validation is on and invoke again.
     # Then should raise IdempotencyValidationError
-    with pytest.raises(IdempotencyValidationError):
+    with pytest.raises(IdempotencyValidationError) as exc_info:
         lambda_handler(mock_event, lambda_context)
+
+    # And the exception should carry the stored record the payload did not match
+    old_data_record = exc_info.value.old_data_record
+    assert old_data_record.status == "COMPLETED"
+    assert old_data_record.response_data == json.dumps({"message": "Foo"})
 
 
 def test_idempotent_function_and_lambda_handler_redis_validation_same_payload(
