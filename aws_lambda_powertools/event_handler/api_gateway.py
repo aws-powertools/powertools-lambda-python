@@ -2803,7 +2803,8 @@ class ApiGatewayResolver(BaseRouter):
 
             if self._cors and method == "OPTIONS":
                 logger.debug("Pre-flight request detected. Returning CORS with empty response")
-                _headers["Access-Control-Allow-Methods"] = CORSConfig.build_allow_methods(self._cors_methods)
+                if self._is_cors_origin_allowed():
+                    _headers["Access-Control-Allow-Methods"] = CORSConfig.build_allow_methods(self._cors_methods)
                 return Response(status_code=204, content_type=None, headers=_headers, body="")
 
             custom_not_found_handler = self._lookup_not_found_handler()
@@ -2949,6 +2950,17 @@ class ApiGatewayResolver(BaseRouter):
 
         return path.startswith(f"{prefix}/")
 
+    def _is_cors_origin_allowed(self) -> bool:
+        """Whether the current request Origin is present and allowed by the CORS configuration.
+
+        A request without an Origin header is not a CORS request, so no `Access-Control-*` header is returned.
+        """
+        origin = extract_origin_header(self.current_event.resolved_headers_field)
+        if not origin:
+            return False
+
+        return self._cors is not None and self._cors.allowed_origin(origin) is not None
+
     def _handle_not_found(self, method: str, path: str) -> ResponseBuilder:
         """Called when no matching route was found and includes support for the cors preflight response"""
         logger.debug(f"No match found for path {path} and method {method}")
@@ -2972,7 +2984,8 @@ class ApiGatewayResolver(BaseRouter):
             # Pre-flight request? Return immediately to avoid browser error
             if self._cors and method == "OPTIONS":
                 logger.debug("Pre-flight request detected. Returning CORS with empty response")
-                _headers["Access-Control-Allow-Methods"] = CORSConfig.build_allow_methods(self._cors_methods)
+                if self._is_cors_origin_allowed():
+                    _headers["Access-Control-Allow-Methods"] = CORSConfig.build_allow_methods(self._cors_methods)
 
                 return Response(status_code=204, content_type=None, headers=_headers, body="")
 
