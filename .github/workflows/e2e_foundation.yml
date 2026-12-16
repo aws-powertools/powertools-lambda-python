@@ -1,0 +1,83 @@
+name: E2E foundation
+
+# PROCESS
+#
+# Deploys (or destroys) the E2E foundation stack: the VPC, NAT gateway, security groups, ElastiCache Serverless
+# cache and ALB that every E2E run uses but none should create. The stack publishes what the tests need under
+# /powertools/e2e/foundation/<version>/ in SSM; see tests/e2e/utils/foundation.py.
+#
+# USAGE
+#
+# Manual only. To change the foundation, deploy a new version next to the current one, point the E2E workflow at it
+# through POWERTOOLS_E2E_FOUNDATION_VERSION, and destroy the old version once no run depends on it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "deploy or destroy"
+        type: choice
+        options:
+          - deploy
+          - destroy
+        required: true
+      version:
+        description: "Foundation version, the last segment of the SSM namespace"
+        type: string
+        default: "v1"
+        required: true
+
+env:
+  AWS_DEFAULT_REGION: us-east-1
+
+concurrency: e2e
+
+permissions:
+  contents: read
+
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    if: ${{ github.repository == 'aws-powertools/powertools-lambda-python' }}
+    permissions:
+      id-token: write # needed to request JWT with GitHub's OIDC Token endpoint. docs: https://bit.ly/3MNgQO9
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.19"
+          enable-cache: true
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "20.10.0"
+      - name: Install CDK CLI and dependencies
+        run: |
+          npm ci --ignore-scripts
+          ./node_modules/.bin/cdk --version
+          uv sync --locked --no-build
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_TEST_ROLE_ARN }}
+          aws-region: ${{ env.AWS_DEFAULT_REGION }}
+          mask-aws-account-id: true
+      - name: ${{ inputs.action }} foundation ${{ inputs.version }}
+        env:
+          POWERTOOLS_E2E_FOUNDATION_VERSION: ${{ inputs.version }}
+          ACTION: ${{ inputs.action }}
+        run: |
+          if [ "${ACTION}" = "deploy" ]; then
+            ./node_modules/.bin/cdk deploy --app "uv run --locked --no-build python -m tests.e2e.foundation.app" --require-approval=never --method=direct
+          else
+            ./node_modules/.bin/cdk destroy --app "uv run --locked --no-build python -m tests.e2e.foundation.app" --force
+          fi
