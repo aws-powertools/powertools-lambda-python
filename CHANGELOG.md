@@ -5,15 +5,50 @@
 # Unreleased
 
 
+<a name="v3.42.1"></a>
+## [v3.42.1] - 2026-12-16
+## Documentation
+
+* **maintainers:** wrap the E2E paragraphs that exceed the markdownlint line length ([#9025](https://github.com/aws-powertools/powertools-lambda-python/issues/9025))
+
+## Maintenance
+
+* version bump
+
+
 <a name="v3.42.0"></a>
 ## [v3.42.0] - 2026-12-13
 ## Bug Fixes
 
 * **e2e:** use the canonical America/New_York zone name in the Logger timezone tests ([#8987](https://github.com/aws-powertools/powertools-lambda-python/issues/8987))
+* **event_handler:** clear Bedrock Agent function context when a tool raises ([#8874](https://github.com/aws-powertools/powertools-lambda-python/issues/8874))
+* **event_handler:** run consecutive sync middlewares on one thread in the async chain ([#8907](https://github.com/aws-powertools/powertools-lambda-python/issues/8907))
+* **event_handler:** send cookie Expires in GMT with English day and month names ([#8876](https://github.com/aws-powertools/powertools-lambda-python/issues/8876))
+* **event_handler:** fill request context from ASGI scope in HttpResolverLocal ([#8841](https://github.com/aws-powertools/powertools-lambda-python/issues/8841))
+* **logger:** exclude asyncio task name from log lines ([#8840](https://github.com/aws-powertools/powertools-lambda-python/issues/8840))
+* **logger:** preserve caller location, exc_info and creation timestam… ([#8837](https://github.com/aws-powertools/powertools-lambda-python/issues/8837))
+* **logger:** keep caller exclude set and honour NOTSET in copy_config_to_registered_loggers ([#8834](https://github.com/aws-powertools/powertools-lambda-python/issues/8834))
+* **logger:** route log, warn, and fatal through buffer dispatch ([#8871](https://github.com/aws-powertools/powertools-lambda-python/issues/8871))
+* **logger:** emit buffered logs when trace ID is unavailable ([#8865](https://github.com/aws-powertools/powertools-lambda-python/issues/8865))
+* **logger:** child Logger without a level follows its parent level again ([#8842](https://github.com/aws-powertools/powertools-lambda-python/issues/8842))
+* **logger:** handle case-insensitive and integer log levels ([#8836](https://github.com/aws-powertools/powertools-lambda-python/issues/8836))
+* **logger:** match suppressed loggers by hierarchy ([#8835](https://github.com/aws-powertools/powertools-lambda-python/issues/8835))
+* **logger:** keep string messages that are valid JSON scalars as strings ([#8838](https://github.com/aws-powertools/powertools-lambda-python/issues/8838))
+* **logger:** count buffer max_bytes in UTF-8 bytes ([#8833](https://github.com/aws-powertools/powertools-lambda-python/issues/8833))
+* **parameters:** ignore malformed POWERTOOLS_PARAMETERS_SSM_DECRYPT instead of crashing ([#8839](https://github.com/aws-powertools/powertools-lambda-python/issues/8839))
+* **parser:** keep lifecycle and replication event data in S3RecordModel ([#8819](https://github.com/aws-powertools/powertools-lambda-python/issues/8819))
 
 ## Maintenance
 
 * version bump
+* prepare Python 3.15 runtime support ([#8544](https://github.com/aws-powertools/powertools-lambda-python/issues/8544))
+* **deps:** allow cryptography 51 ([#8953](https://github.com/aws-powertools/powertools-lambda-python/issues/8953))
+* **deps:** bump zensical from 0.1.4 to 0.1.5 in /docs in the docs-dependencies group across 1 directory ([#8927](https://github.com/aws-powertools/powertools-lambda-python/issues/8927))
+* **deps:** bump github-actions, docs image, zensical, pydantic, aws-cdk-lib, httpx and sentry-sdk ([#8967](https://github.com/aws-powertools/powertools-lambda-python/issues/8967))
+* **deps:** bump github-actions, zensical, aws-cdk, sentry-sdk, awscrt, cfn-lint, types-python-dateutil and ruff ([#8906](https://github.com/aws-powertools/powertools-lambda-python/issues/8906))
+* **deps:** bump ruff, pytest-asyncio, aws-xray-sdk, datadog-lambda, aws-cdk, boto3 stubs, zensical and mkdocstrings ([#8875](https://github.com/aws-powertools/powertools-lambda-python/issues/8875))
+* **deps-dev:** bump types-python-dateutil from 2.9.0.20261116 to 2.9.0.20261122 ([#8894](https://github.com/aws-powertools/powertools-lambda-python/issues/8894))
+* **deps-dev:** bump sentry-sdk from 3.0.1 to 3.0.2 ([#8930](https://github.com/aws-powertools/powertools-lambda-python/issues/8930))
 
 
 <a name="v3.41.0"></a>
@@ -8146,7 +8181,8 @@
 * Merge pull request [#5](https://github.com/aws-powertools/powertools-lambda-python/issues/5) from jfuss/feat/python38
 
 
-[Unreleased]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.42.0...HEAD
+[Unreleased]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.42.1...HEAD
+[v3.42.1]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.42.0...v3.42.1
 [v3.42.0]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.41.0...v3.42.0
 [v3.41.0]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.40.0...v3.41.0
 [v3.40.0]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.39.0...v3.40.0
