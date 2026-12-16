@@ -1,0 +1,78 @@
+name: E2E leftovers cleanup
+
+# PROCESS
+#
+# 1. Assume the test account role
+# 2. List CloudFormation stacks tagged powertools:project=aws-lambda-powertools-python-e2e that are older than
+#    the configured age, skipping the foundation stack
+# 3. Delete them one by one, waiting for each
+# 4. Delete log groups named testV3* or /aws/lambda/testV3* older than the same age: Lambda recreates a function's
+#    log group when late events arrive after the stack removed it, and CDK's bucket deployment functions never
+#    get a managed one
+# 5. Fail the job if anything could not be deleted
+#
+# USAGE
+#
+# Runs nightly before the E2E suite. Dispatch it manually with dry_run=true to see what it would delete.
+# Only tagged stacks and E2E-prefixed log groups are ever considered, so it cannot reach anything else in the account.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List the stacks that would be deleted without deleting them"
+        type: boolean
+        default: true
+      max_age_hours:
+        description: "Only delete stacks older than this many hours"
+        type: string
+        default: "24"
+  schedule:
+    # nightly, an hour before the E2E suite
+    - cron: "0 2 * * *"
+
+env:
+  AWS_DEFAULT_REGION: us-east-1
+
+concurrency: e2e
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    if: ${{ github.repository == 'aws-powertools/powertools-lambda-python' }}
+    permissions:
+      id-token: write # needed to request JWT with GitHub's OIDC Token endpoint. docs: https://bit.ly/3MNgQO9
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.12.19"
+          enable-cache: true
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install dependencies
+        run: uv sync --locked --no-build --only-group dev
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        with:
+          role-to-assume: ${{ secrets.AWS_TEST_ROLE_ARN }}
+          aws-region: ${{ env.AWS_DEFAULT_REGION }}
+          mask-aws-account-id: true
+      - name: Delete stale E2E stacks
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+          MAX_AGE_HOURS: ${{ inputs.max_age_hours || '24' }}
+        run: |
+          ARGS="--max-age-hours ${MAX_AGE_HOURS}"
+          if [ "${DRY_RUN}" = "true" ]; then ARGS="${ARGS} --dry-run"; fi
+          uv run --locked --no-build python -m tests.e2e.utils.cleanup ${ARGS}

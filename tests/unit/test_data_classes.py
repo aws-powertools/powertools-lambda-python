@@ -320,6 +320,76 @@ def test_format_time_negative():
     assert datetime_str == "02:22:33-12:00:00"
 
 
+@pytest.mark.parametrize(
+    ("timezone_offset", "expected"),
+    [
+        (5.5, "21:56:34.123+05:30:00"),  # India Standard Time
+        (5.75, "22:11:34.123+05:45:00"),  # Nepal Time
+        (9.5, "01:56:34.123+09:30:00"),  # Australian Central Standard Time, crosses midnight
+        (-3.5, "12:56:34.123-03:30:00"),  # Newfoundland Standard Time
+        (5.0, "21:26:34.123+05:00:00"),  # whole hours passed as float
+        (1172 / 3600, "16:46:06.123+00:19:32"),  # offset with seconds
+    ],
+)
+def test_format_time_fractional_hour_offset(timezone_offset, expected):
+    now = dt.datetime(2024, 4, 23, 16, 26, 34, 123021)
+    datetime_str = _formatted_time(now, "%H:%M:%S.%f", timezone_offset)
+    assert datetime_str == expected
+
+
+@pytest.mark.parametrize(
+    ("timezone_offset", "expected"),
+    [
+        (0.0001, "16:26:34.123+00:00:00"),  # 0.36s, rounds down: clock not shifted
+        (-0.0001, "16:26:34.123+00:00:00"),  # -0.36s, rounds up: clock not shifted
+        (0.4 / 3600, "16:26:34.123+00:00:00"),  # 0.4s, rounds down
+        (0.6 / 3600, "16:26:35.123+00:00:01"),  # 0.6s, rounds up: shifted by the same second
+    ],
+)
+def test_format_time_subsecond_offset_shifts_clock_and_suffix_together(timezone_offset, expected):
+    # GIVEN an offset that is not a whole number of seconds
+    now = dt.datetime(2024, 4, 23, 16, 26, 34, 123021)
+
+    # WHEN formatting the time
+    datetime_str = _formatted_time(now, "%H:%M:%S.%f", timezone_offset)
+
+    # THEN the clock and the suffix both use the same rounded offset
+    assert datetime_str == expected
+
+
+@pytest.mark.parametrize(
+    ("scalar_function", "timezone_offset", "fmt", "expected_suffix"),
+    [
+        (aws_date, 5.5, "%Y-%m-%d", "+05:30:00"),
+        (aws_time, -3.5, "%H:%M:%S.%f", "-03:30:00"),
+        (aws_datetime, 5.75, "%Y-%m-%dT%H:%M:%S.%f", "+05:45:00"),
+    ],
+)
+def test_aws_scalar_time_functions_with_fractional_hour_offset(scalar_function, timezone_offset, fmt, expected_suffix):
+    # GIVEN a scalar function called with a fractional hour offset
+    # WHEN calling it
+    value = scalar_function(timezone_offset)
+
+    # THEN the offset is a valid ISO 8601 suffix, and the whole value parses as a time with that offset
+    assert value.endswith(expected_suffix)
+    assert dt.datetime.strptime(value, fmt + "%z")
+
+
+def test_aws_datetime_fractional_hour_offset_keeps_the_utc_instant():
+    # GIVEN a fractional hour offset
+    timezone_offset = 5.5
+
+    # WHEN calling aws_datetime
+    before = dt.datetime.now(dt.timezone.utc)
+    value = aws_datetime(timezone_offset)
+    after = dt.datetime.now(dt.timezone.utc)
+
+    # THEN the suffix states the offset that was applied to the clock
+    parsed = dt.datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%f%z")
+    assert parsed.utcoffset() == dt.timedelta(hours=timezone_offset)
+    assert before - dt.timedelta(milliseconds=1) <= parsed <= after
+
+
 def test_reflected_types():
     # GIVEN an event_source decorator
     @event_source(data_class=APIGatewayProxyEventV2)
