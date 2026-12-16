@@ -845,10 +845,21 @@ def _extract_header_param(header_line: str, param_name: str) -> str | None:
 
 def _get_content_type(app: EventHandlerInstance) -> str:
     """Read the request Content-Type as a string; VPC Lattice V2 sends every header value as a list."""
-    content_type = app.current_event.headers.get("content-type", "")
-    if isinstance(content_type, list):
-        content_type = content_type[0] if content_type else ""
-    return content_type.strip()
+    event = app.current_event
+    content_type = _first_header_value(event.headers.get("content-type", ""))
+    if not content_type:
+        # ALB with multi-value headers enabled sends only `multiValueHeaders`. Read form content types
+        # from there; any other body was parsed as JSON in that case, and keeps that behaviour.
+        resolved = _first_header_value(event.resolved_headers_field.get("content-type", ""))
+        if _is_form_content_type(resolved.lower()):
+            content_type = resolved
+    return content_type
+
+
+def _first_header_value(value: str | list[str]) -> str:
+    if isinstance(value, list):
+        value = value[0] if value else ""
+    return value.strip()
 
 
 def _is_form_content_type(content_type: str) -> bool:
