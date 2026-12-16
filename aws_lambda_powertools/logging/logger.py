@@ -39,8 +39,8 @@ from aws_lambda_powertools.shared.functions import (
     extract_event_from_common_models,
     get_tracer_id,
     is_durable_context,
+    resolve_bool_env_var,
     resolve_env_var_choice,
-    resolve_truthy_env_var_choice,
 )
 from aws_lambda_powertools.utilities import jmespath_utils
 from aws_lambda_powertools.warnings import PowertoolsUserWarning
@@ -258,9 +258,7 @@ class Logger:
 
         self.log_uncaught_exceptions = log_uncaught_exceptions
 
-        self._is_deduplication_disabled = resolve_truthy_env_var_choice(
-            env=os.getenv(constants.LOGGER_LOG_DEDUPLICATION_ENV, "false"),
-        )
+        self._is_deduplication_disabled = resolve_bool_env_var(constants.LOGGER_LOG_DEDUPLICATION_ENV, default=False)
         self._logger = self._get_logger()
         self.logger_handler = logger_handler or self._get_handler()
 
@@ -517,10 +515,8 @@ class Logger:
                 flush_buffer_on_uncaught_error=flush_buffer_on_uncaught_error,
             )
 
-        log_event = resolve_truthy_env_var_choice(
-            env=os.getenv(constants.LOGGER_LOG_EVENT_ENV, "false"),
-            choice=log_event,
-        )
+        if log_event is None:
+            log_event = resolve_bool_env_var(constants.LOGGER_LOG_EVENT_ENV, default=False)
 
         @functools.wraps(lambda_handler)
         def decorate(event, context, *args, **kwargs):
