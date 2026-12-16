@@ -293,7 +293,7 @@ wheels = [
 
 [[package]]
 name = "aws-lambda-powertools"
-version = "3.42.0"
+version = "3.42.1"
 source = { editable = "." }
 dependencies = [
     { name = "jmespath" },
