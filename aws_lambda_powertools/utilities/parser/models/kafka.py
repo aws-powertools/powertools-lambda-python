@@ -84,10 +84,8 @@ class KafkaRecordModel(BaseModel):
 
     @field_validator("headers", mode="before")
     def decode_headers_list(cls, value):
-        for header in value:
-            for key, values in header.items():
-                header[key] = decode_header_bytes(values)
-        return value
+        # Build new dicts instead of mutating the caller's event in place
+        return [{key: decode_header_bytes(values) for key, values in header.items()} for header in value]
 
 
 class KafkaBaseEventModel(BaseModel):
