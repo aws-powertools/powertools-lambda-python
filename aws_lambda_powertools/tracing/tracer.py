@@ -31,6 +31,15 @@ aws_xray_sdk = LazyLoader(constants.XRAY_SDK_MODULE, globals(), constants.XRAY_S
 T = TypeVar("T")
 
 
+async def _async_generator_placeholder():  # pragma: no cover
+    yield
+
+
+# Every function built by contextlib.asynccontextmanager shares this code object. Matching it tells an
+# async context manager apart from any other wrapper (functools.wraps) around an async generator.
+_ASYNC_CONTEXT_MANAGER_CODE = contextlib.asynccontextmanager(_async_generator_placeholder).__code__
+
+
 def _is_cold_start() -> bool:
     """Verifies whether is cold start
 
@@ -567,35 +576,26 @@ class Tracer:
             choice=capture_error,
         )
 
-        # Maintenance: Need a factory/builder here to simplify this now
+        wrapped = getattr(method, "__wrapped__", None)
         if inspect.iscoroutinefunction(method):
-            return self._decorate_async_function(
-                method=method,
-                capture_response=capture_response,
-                capture_error=capture_error,
-                method_name=method_name,
-            )
+            decorate = self._decorate_async_function
+        elif inspect.isasyncgenfunction(method):
+            decorate = self._decorate_async_generator_function
+        elif getattr(method, "__code__", None) is _ASYNC_CONTEXT_MANAGER_CODE:
+            decorate = self._decorate_async_generator_function_with_context_manager
         elif inspect.isgeneratorfunction(method):
-            return self._decorate_generator_function(
-                method=method,
-                capture_response=capture_response,
-                capture_error=capture_error,
-                method_name=method_name,
-            )
-        elif hasattr(method, "__wrapped__") and inspect.isgeneratorfunction(method.__wrapped__):
-            return self._decorate_generator_function_with_context_manager(
-                method=method,
-                capture_response=capture_response,
-                capture_error=capture_error,
-                method_name=method_name,
-            )
+            decorate = self._decorate_generator_function
+        elif wrapped is not None and inspect.isgeneratorfunction(wrapped):
+            decorate = self._decorate_generator_function_with_context_manager
         else:
-            return self._decorate_sync_function(
-                method=method,
-                capture_response=capture_response,
-                capture_error=capture_error,
-                method_name=method_name,
-            )
+            decorate = self._decorate_sync_function
+
+        return decorate(
+            method=method,
+            capture_response=capture_response,
+            capture_error=capture_error,
+            method_name=method_name,
+        )
 
     def _decorate_async_function(
         self,
@@ -660,6 +660,81 @@ class Tracer:
                     raise
 
                 return result
+
+        return decorate
+
+    def _decorate_async_generator_function(
+        self,
+        method: Callable,
+        capture_response: bool | str | None = None,  # an async generator has no return value to capture
+        capture_error: bool | str | None = None,
+        method_name: str | None = None,
+    ):
+        @functools.wraps(method)
+        async def decorate(*args, **kwargs):
+            async with self.provider.in_subsegment_async(name=f"## {method_name}") as subsegment:
+                try:
+                    logger.debug(f"Calling method: {method_name}")
+                    # Async generators have no `yield from`, so forward sent values and thrown
+                    # exceptions by hand; asynccontextmanager relies on athrow reaching the method
+                    agen = method(*args, **kwargs)
+                    try:
+                        value = await agen.__anext__()
+                        while True:
+                            try:
+                                sent = yield value
+                            except GeneratorExit:
+                                await agen.aclose()
+                                raise
+                            except BaseException as exc:
+                                value = await agen.athrow(exc)
+                            else:
+                                value = await agen.asend(sent)
+                    except StopAsyncIteration:
+                        pass
+                except Exception as err:
+                    logger.exception(f"Exception received from '{method_name}' method")
+                    self._add_full_exception_as_metadata(
+                        method_name=method_name,
+                        error=err,
+                        subsegment=subsegment,
+                        capture_error=capture_error,
+                    )
+                    raise
+
+        return decorate
+
+    def _decorate_async_generator_function_with_context_manager(
+        self,
+        method: Callable,
+        capture_response: bool | str | None = None,
+        capture_error: bool | str | None = None,
+        method_name: str | None = None,
+    ):
+        @functools.wraps(method)
+        @contextlib.asynccontextmanager
+        async def decorate(*args, **kwargs):
+            async with self.provider.in_subsegment_async(name=f"## {method_name}") as subsegment:
+                try:
+                    logger.debug(f"Calling method: {method_name}")
+                    async with method(*args, **kwargs) as return_val:
+                        result = return_val
+                        yield result
+                    self._add_response_as_metadata(
+                        method_name=method_name,
+                        data=result,
+                        subsegment=subsegment,
+                        capture_response=capture_response,
+                    )
+                except Exception as err:
+                    logger.exception(f"Exception received from '{method_name}' method")
+                    self._add_full_exception_as_metadata(
+                        method_name=method_name,
+                        error=err,
+                        subsegment=subsegment,
+                        capture_error=capture_error,
+                    )
+                    raise
 
         return decorate
 
