@@ -64,7 +64,8 @@ class _IdempotencyKeyEncoder(Encoder):
             except TypeError:
                 return sorted(obj, key=repr)
         if isinstance(obj, bytes):
-            return base64.b64encode(obj).decode("utf-8")
+            # Tag bytes so they cannot collide with a plain string carrying the same base64 text (#8975).
+            return {"__bytes__": base64.b64encode(obj).decode("utf-8")}
         raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 
