@@ -570,6 +570,7 @@ class Logger:
         self,
         level: int | str,
         msg: object,
+        /,
         *args: object,
         exc_info: logging._ExcInfoType = None,
         stack_info: bool = False,
