@@ -199,11 +199,10 @@ class CircuitBreakerHandler:
         if self._now() < opened_at + self.config.recovery_timeout or not self._claim_probe():
             return _Route.OPEN
         # Recovery window elapsed: try to become the single prober.
-        if self.persistence_store.try_acquire_half_open(self.name, _probe_owner_id(), opened_at):
+        if self._win_probe_election(opened_at):
             self._reset_probe_successes()
             self._notify(CircuitState.OPEN, CircuitState.HALF_OPEN, opened_at=opened_at)
             return _Route.PROBE
-        self._release_probe()
         return _Route.OPEN
 
     def _route_half_open(self, record: CircuitStateRecord) -> _Route:
@@ -218,11 +217,30 @@ class CircuitBreakerHandler:
         lease_expired = record.probe_lease_expiry is not None and self._now() >= record.probe_lease_expiry
         if lease_expired and self._claim_probe():
             logger.debug("Circuit '%s' probe lease expired; attempting takeover.", self.name)
-            if self.persistence_store.try_acquire_half_open(self.name, _probe_owner_id(), record.opened_at or 0):
+            if self._win_probe_election(record.opened_at or 0):
                 self._reset_probe_successes()
                 return _Route.PROBE
-            self._release_probe()
         return _Route.OPEN
+
+    def _win_probe_election(self, opened_at: int) -> bool:
+        """
+        Try to persist this worker as the prober; release the local probe slot when it doesn't win.
+
+        A store error counts as a lost election: the call takes the open-circuit path and a
+        later call retries once the store recovers, matching the fail-open read policy.
+        """
+        try:
+            won = self.persistence_store.try_acquire_half_open(self.name, _probe_owner_id(), opened_at)
+        except Exception:
+            logger.warning(
+                "Circuit '%s': probe election write failed; staying open until the store recovers.",
+                self.name,
+                exc_info=True,
+            )
+            won = False
+        if not won:
+            self._release_probe()
+        return won
 
     def _claim_probe(self) -> bool:
         """Mark a probe as in flight for this circuit; False when one is already running in this process."""
