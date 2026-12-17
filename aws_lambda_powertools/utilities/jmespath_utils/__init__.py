@@ -14,7 +14,7 @@ import warnings
 from typing import Any
 
 import jmespath
-from jmespath.exceptions import LexerError
+from jmespath.exceptions import ParseError
 from jmespath.functions import Functions, signature
 from typing_extensions import deprecated
 
@@ -84,7 +84,7 @@ def query(data: dict | str, envelope: str, jmespath_options: dict | None = None)
     try:
         logger.debug(f"Envelope detected: {envelope}. JMESPath options: {jmespath_options}")
         return jmespath.search(envelope, data, options=jmespath.Options(**jmespath_options))
-    except (LexerError, TypeError, UnicodeError) as e:
+    except (ParseError, TypeError, UnicodeError) as e:
         message = f"Failed to unwrap event from envelope using expression. Error: {e} Exp: {envelope}, Data: {data}"  # noqa: B306, E501
         raise InvalidEnvelopeExpressionError(message)
 

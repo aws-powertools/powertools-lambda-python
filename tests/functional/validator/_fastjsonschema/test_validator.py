@@ -103,6 +103,25 @@ def test_validate_invalid_envelope_expression(schema, wrapped_event):
         validate(event=wrapped_event, schema=schema, envelope=True)
 
 
+@pytest.mark.parametrize(
+    "envelope",
+    [
+        "powertools_json(data",  # incomplete expression
+        "powertools_json(data, data)",  # wrong number of arguments
+        "data.",  # trailing dot
+        'powertools_json("data)',  # unclosed quote
+    ],
+)
+def test_validate_malformed_envelope_raises_invalid_envelope_expression_error(schema, envelope):
+    # GIVEN an event and an envelope with a JMESPath syntax error
+    event = {"data": '{"message": "hello"}'}
+
+    # WHEN validating
+    # THEN every syntax error is reported as InvalidEnvelopeExpressionError, not a raw jmespath exception
+    with pytest.raises(exceptions.InvalidEnvelopeExpressionError):
+        validate(event=event, schema=schema, envelope=envelope)
+
+
 def test_validate_invalid_event(schema):
     b64_event = "eyJtZXNzYWdlIjogImhlbGxvIGhlbGxvIiwgInVzZXJuYW1lIjogImJsYWggYmxhaCJ9="
     with pytest.raises(exceptions.SchemaValidationError):
