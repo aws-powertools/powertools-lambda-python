@@ -69,7 +69,7 @@ When used, this will include the following keys:
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | **cold_start**: `bool`          | `false`                                                                                              |
 | **function_name** `str`         | `example-powertools-HelloWorldFunction-1P1Z6B39FLU73`                                                |
-| **function_memory_size**: `int` | `128`                                                                                                |
+| **function_memory_size**: `str` | `128`                                                                                                |
 | **function_arn**: `str`         | `arn:aws:lambda:eu-west-1:012345678910:function:example-powertools-HelloWorldFunction-1P1Z6B39FLU73` |
 | **function_request_id**: `str`  | `899856cb-83d1-40d7-8611-9e78f15f32f4`                                                               |
 
