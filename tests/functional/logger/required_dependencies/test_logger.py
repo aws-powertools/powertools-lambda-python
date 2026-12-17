@@ -1841,3 +1841,28 @@ def test_logger_with_durable_context(lambda_context, durable_context, stdout, se
     log = capture_logging_output(stdout)
     assert log["function_name"] == lambda_context.function_name
     assert log["function_request_id"] == lambda_context.aws_request_id
+
+
+def test_append_keys_rejects_non_string_reserved_attribute_and_preserves_subsequent_logs(stdout, service_name):
+    logger = Logger(service=service_name, stream=stdout)
+
+    with pytest.raises(ValueError, match="lineno"):
+        logger.append_keys(lineno=5)
+
+    logger.info("after append")
+    log = capture_logging_output(stdout)
+    assert log["message"] == "after append"
+
+
+def test_thread_safe_append_keys_rejects_non_string_reserved_attribute_and_preserves_subsequent_logs(
+    stdout,
+    service_name,
+):
+    logger = Logger(service=service_name, stream=stdout)
+
+    with pytest.raises(ValueError, match="lineno"):
+        logger.thread_safe_append_keys(lineno=5)
+
+    logger.info("after thread_safe_append")
+    log = capture_logging_output(stdout)
+    assert log["message"] == "after thread_safe_append"
