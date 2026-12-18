@@ -91,3 +91,18 @@ def test_kafka_msk_event():
     for i in range(1, 4):
         record: KafkaRecordModel = records[i]
         assert record.key is None
+
+
+def test_kafka_event_parsing_does_not_mutate_the_input_event():
+    import copy
+    import json
+
+    raw_event = load_event("kafkaEventMsk.json")
+    original_event = copy.deepcopy(raw_event)
+
+    parsed_event: KafkaMskEventModel = KafkaMskEventModel(**raw_event)
+
+    assert raw_event == original_event
+    json.dumps(raw_event)  # header values must stay JSON-serializable lists, not bytes
+    records = list(parsed_event.records["mytopic-0"])
+    assert records[0].headers[0]["headerKey"] == b"headerValue"
