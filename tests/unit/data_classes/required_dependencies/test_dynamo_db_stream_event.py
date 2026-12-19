@@ -186,3 +186,25 @@ def test_dynamodb_stream_record_keys_overrides_dict_wrapper_keys():
     data = {"Keys": {"key1": {"N": "101"}}}
     record = StreamRecord(data)
     assert record.keys != data.keys()
+
+
+def test_dynamodb_stream_record_decodes_binary_attributes():
+    # GIVEN a stream record where binary attributes are base64 strings, as Lambda delivers them
+    raw_event = {
+        "Records": [
+            {
+                "eventName": "INSERT",
+                "dynamodb": {
+                    "Keys": {"Id": {"B": "AAEC"}},
+                    "NewImage": {"Id": {"B": "AAEC"}, "Tags": {"BS": ["U3Vubnk=", "UmFpbnk="]}},
+                },
+            },
+        ],
+    }
+
+    # WHEN reading the deserialized images
+    record = next(DynamoDBStreamEvent(raw_event).records)
+
+    # THEN binary attributes are bytes, as stored in DynamoDB
+    assert record.dynamodb.keys == {"Id": b"\x00\x01\x02"}
+    assert record.dynamodb.new_image == {"Id": b"\x00\x01\x02", "Tags": {b"Sunny", b"Rainy"}}
