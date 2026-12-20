@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import json
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from aws_lambda_powertools.event_handler.exceptions import BadRequestError, InternalServerError
 from aws_lambda_powertools.event_handler.middlewares import BaseMiddlewareHandler, NextMiddleware
@@ -118,9 +119,22 @@ class SchemaValidationMiddleware(BaseMiddlewareHandler):
 
         result = next_middleware(app)
 
-        if self.outbound_schema is not None:
+        # Only validate successful responses with a body: error responses (e.g. a
+        # 404 tuple) and 204 No Content are not expected to match the outbound schema.
+        outbound_schema = self.outbound_schema
+        if outbound_schema is not None and 200 <= result.status_code < 300 and result.status_code != 204:
+            # Validate the serialized JSON body the client receives, not the raw
+            # return value, so Pydantic models/dataclasses are checked as the JSON
+            # object they serialize to rather than failing as non-objects.
+            body = result.body if isinstance(result.body, (str, bytes)) else app._serializer(cast(dict, result.body))
             try:
-                validate(event=result.body, schema=self.outbound_schema, formats=self.outbound_formats)
+                event = json.loads(body)
+            except ValueError:
+                # Non-JSON body: validate it as-is so it fails (or matches, e.g. a
+                # plain string schema) instead of raising a decode error.
+                event = body
+            try:
+                validate(event=event, schema=outbound_schema, formats=self.outbound_formats)
             except SchemaValidationError as error:
                 return self.bad_response(error)
             except InvalidSchemaFormatError as error:
