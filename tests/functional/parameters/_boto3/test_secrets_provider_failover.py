@@ -150,8 +150,9 @@ def test_already_wrapped_retrieval_error_keeps_its_cause(session):
     original = GetParameterError("failure from custom client")
     original.__cause__ = sdk_error()
     client.get_secret_value = Mock(side_effect=original)
+    provider = SecretsProvider(boto3_client=client)
     with pytest.raises(GetParameterError) as raised:
-        SecretsProvider(boto3_client=client).get("key")
+        provider.get("key")
     assert raised.value is original
 
 
@@ -271,6 +272,7 @@ def test_ambiguous_arn_never_returns_or_caches_an_unverified_replica(session, cl
     "arn",
     [
         "arn:aws:secretsmanager:us-east-1:123456789012:secret:partial",
+        "arn:aws:secretsmanager:us-east-1:12345678901\u0662:secret:key-Ab12Cd",
         "arn:aws:secretsmanager:eu-west-1:123456789012:secret:key-Ab12Cd",
         "arn:aws-cn:secretsmanager:us-east-1:123456789012:secret:key-Ab12Cd",
     ],

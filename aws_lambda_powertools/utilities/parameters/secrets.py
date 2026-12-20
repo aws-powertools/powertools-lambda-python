@@ -48,6 +48,13 @@ def _is_transient_error(error: Exception, endpoint_url: str) -> bool:
     return False
 
 
+def _validate_failover_region(region: str, client: SecretsManagerClient, session: boto3.session.Session) -> None:
+    if not region or region == client.meta.region_name:
+        raise ValueError("failover_region must be a different AWS Region")
+    if session.get_partition_for_region(region) != client.meta.partition:
+        raise ValueError("failover_region must be in the same AWS partition")
+
+
 class SecretsProvider(BaseProvider):
     """
     AWS Secrets Manager Parameter Provider
@@ -117,19 +124,16 @@ class SecretsProvider(BaseProvider):
         if failover_region is not None and boto3_client is not None:
             raise ValueError("Use boto3_session instead of boto3_client with failover_region")
 
+        self._config = boto_config or config
         if boto3_client is None:
             boto3_session = boto3_session or boto3.session.Session()
-            boto3_client = boto3_session.client("secretsmanager", config=boto_config or config)
+            boto3_client = boto3_session.client("secretsmanager", config=self._config)
             if failover_region is not None:
-                if not failover_region or failover_region == boto3_client.meta.region_name:
-                    raise ValueError("failover_region must be a different AWS Region")
-                if boto3_session.get_partition_for_region(failover_region) != boto3_client.meta.partition:
-                    raise ValueError("failover_region must be in the same AWS partition")
+                _validate_failover_region(failover_region, boto3_client, boto3_session)
 
         self.client = boto3_client
         self._failover_region = failover_region
         self._session = boto3_session if failover_region else None
-        self._config = boto_config or config
         self._failover_client: SecretsManagerClient | None = None
 
         super().__init__(client=self.client)
@@ -142,9 +146,20 @@ class SecretsProvider(BaseProvider):
         meta = self.client.meta
         prefix = f"arn:{meta.partition}:secretsmanager:{meta.region_name}:"
         resource = name.removeprefix(prefix)
-        if re.fullmatch(r"[0-9]{12}:secret:[\w/+=.@-]+-[a-zA-Z0-9]{6}", resource, re.ASCII):
+        if re.fullmatch(r"\d{12}:secret:[\w/+=.@-]+-[a-zA-Z0-9]{6}", resource, re.ASCII):
             return f"arn:{meta.partition}:secretsmanager:{region}:{resource}"
         return None
+
+    def _get_failover_client(self, session: boto3.session.Session, region: str) -> SecretsManagerClient:
+        if self._failover_client is not None:
+            return self._failover_client
+
+        backup = session.client("secretsmanager", region_name=region, config=self._config)
+        if backup.meta.endpoint_url.rstrip("/") == self.client.meta.endpoint_url.rstrip("/"):
+            raise ValueError("The primary and failover clients use the same endpoint")
+        user_agent.register_feature_to_client(client=backup, feature="parameters")
+        self._failover_client = backup
+        return backup
 
     def _get(self, name: str, **sdk_options) -> str | bytes:
         """
@@ -165,26 +180,18 @@ class SecretsProvider(BaseProvider):
         try:
             secret_value = client.get_secret_value(**sdk_options)
         except Exception as primary_error:
-            if self._failover_region is None or self._session is None:
-                raise
-            if not _is_transient_error(primary_error, client.meta.endpoint_url):
+            if (
+                self._failover_region is None
+                or self._session is None
+                or not _is_transient_error(primary_error, client.meta.endpoint_url)
+            ):
                 raise
             replica_id = self._replica_id(name, self._failover_region)
             if replica_id is None:
                 raise
 
             try:
-                if self._failover_client is None:
-                    backup = self._session.client(
-                        "secretsmanager",
-                        region_name=self._failover_region,
-                        config=self._config,
-                    )
-                    if backup.meta.endpoint_url.rstrip("/") == client.meta.endpoint_url.rstrip("/"):
-                        raise ValueError("The primary and failover clients use the same endpoint")
-                    user_agent.register_feature_to_client(client=backup, feature="parameters")
-                    self._failover_client = backup
-                client = self._failover_client
+                client = self._get_failover_client(self._session, self._failover_region)
                 sdk_options["SecretId"] = replica_id
                 secret_value = client.get_secret_value(**sdk_options)
                 if replica_id != name and secret_value.get("ARN") != replica_id:
