@@ -6,11 +6,14 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import warnings
 from typing import TYPE_CHECKING, Any, Literal, overload
 
 import boto3
+from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError, ReadTimeoutError
 
+from aws_lambda_powertools.shared import user_agent
 from aws_lambda_powertools.shared.json_encoder import Encoder
 from aws_lambda_powertools.utilities.parameters.base import BaseProvider, resolve_parameters_max_age, transform_value
 from aws_lambda_powertools.utilities.parameters.constants import DEFAULT_PROVIDERS
@@ -29,6 +32,20 @@ if TYPE_CHECKING:
     from aws_lambda_powertools.utilities.parameters.types import TransformOptions
 
 logger = logging.getLogger(__name__)
+_THROTTLING_CODES = {"Throttling", "ThrottlingException", "TooManyRequestsException"}
+
+
+def _is_transient_error(error: Exception, endpoint_url: str) -> bool:
+    # Credential refresh can raise the same errors from a different service during a read.
+    if isinstance(error, ClientError):
+        if error.operation_name != "GetSecretValue":
+            return False
+        status = error.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+        code = error.response.get("Error", {}).get("Code")
+        return 500 <= status < 600 or status == 429 or code in _THROTTLING_CODES
+    if isinstance(error, (ConnectTimeoutError, ReadTimeoutError, EndpointConnectionError)):
+        return error.kwargs["endpoint_url"].rstrip("/") == endpoint_url.rstrip("/")
+    return False
 
 
 class SecretsProvider(BaseProvider):
@@ -38,11 +55,18 @@ class SecretsProvider(BaseProvider):
     Parameters
     ----------
     config: botocore.config.Config, optional
-        Botocore configuration to pass during client initialization
+        Deprecated. Use boto_config instead.
+    boto_config: botocore.config.Config, optional
+        Botocore configuration for both regional clients.
     boto3_session : boto3.session.Session, optional
-            Boto3 session to create a boto3_client from
+        Boto3 session used to create both regional clients.
     boto3_client: SecretsManagerClient, optional
-            Boto3 SecretsManager Client to use, boto3_session will be ignored if both are provided
+        Secrets Manager client to use. Takes precedence over boto3_session.
+    failover_region: str, optional
+        Another AWS Region in the same partition with a replica of the secret.
+        On transient errors, get() tries this Region after the primary client's retries.
+        Use a secret name or the complete primary ARN. The clients must use distinct endpoints.
+        Disabled by default. Incompatible with boto3_client.
 
     Example
     -------
@@ -52,22 +76,15 @@ class SecretsProvider(BaseProvider):
         >>> secrets_provider = SecretsProvider()
         >>>
         >>> value = secrets_provider.get("my-parameter")
-        >>>
-        >>> print(value)
-        My parameter value
 
-    **Retrieves a parameter value from Secrets Manager in another AWS region**
+    **Read a replicated secret with optional Regional failover**
 
         >>> from botocore.config import Config
         >>> from aws_lambda_powertools.utilities.parameters import SecretsProvider
         >>>
-        >>> config = Config(region_name="us-west-1")
-        >>> secrets_provider = SecretsProvider(config=config)
-        >>>
-        >>> value = secrets_provider.get("my-parameter")
-        >>>
-        >>> print(value)
-        My parameter value
+        >>> config = Config(region_name="us-east-1")
+        >>> secrets_provider = SecretsProvider(boto_config=config, failover_region="us-west-2")
+        >>> value = secrets_provider.get("my-secret")
 
     **Retrieves a parameter value from Secrets Manager passing options to the SDK call**
 
@@ -75,9 +92,6 @@ class SecretsProvider(BaseProvider):
         >>> secrets_provider = SecretsProvider()
         >>>
         >>> value = secrets_provider.get("my-parameter", VersionId="f658cac0-98a5-41d9-b993-8a76a7799194")
-        >>>
-        >>> print(value)
-        My parameter value
     """
 
     def __init__(
@@ -86,6 +100,8 @@ class SecretsProvider(BaseProvider):
         boto_config: Config | None = None,
         boto3_session: boto3.session.Session | None = None,
         boto3_client: SecretsManagerClient | None = None,
+        *,
+        failover_region: str | None = None,
     ):
         """
         Initialize the Secrets Manager client
@@ -98,16 +114,41 @@ class SecretsProvider(BaseProvider):
                 stacklevel=2,
             )
 
+        if failover_region is not None and boto3_client is not None:
+            raise ValueError("Use boto3_session instead of boto3_client with failover_region")
+
         if boto3_client is None:
             boto3_session = boto3_session or boto3.session.Session()
             boto3_client = boto3_session.client("secretsmanager", config=boto_config or config)
+            if failover_region is not None:
+                if not failover_region or failover_region == boto3_client.meta.region_name:
+                    raise ValueError("failover_region must be a different AWS Region")
+                if boto3_session.get_partition_for_region(failover_region) != boto3_client.meta.partition:
+                    raise ValueError("failover_region must be in the same AWS partition")
+
         self.client = boto3_client
+        self._failover_region = failover_region
+        self._session = boto3_session if failover_region else None
+        self._config = boto_config or config
+        self._failover_client: SecretsManagerClient | None = None
 
         super().__init__(client=self.client)
 
+    def _replica_id(self, name: str, region: str) -> str | None:
+        if not name.startswith("arn:"):
+            return name
+
+        # A partial ARN can look complete. Verify the returned ARN after the replica read.
+        meta = self.client.meta
+        prefix = f"arn:{meta.partition}:secretsmanager:{meta.region_name}:"
+        resource = name.removeprefix(prefix)
+        if re.fullmatch(r"[0-9]{12}:secret:[\w/+=.@-]+-[a-zA-Z0-9]{6}", resource, re.ASCII):
+            return f"arn:{meta.partition}:secretsmanager:{region}:{resource}"
+        return None
+
     def _get(self, name: str, **sdk_options) -> str | bytes:
         """
-        Retrieve a parameter value from AWS Systems Manager Parameter Store
+        Retrieve a secret from AWS Secrets Manager
 
         Parameters
         ----------
@@ -120,7 +161,43 @@ class SecretsProvider(BaseProvider):
         # Explicit arguments will take precedence over keyword arguments
         sdk_options["SecretId"] = name
 
-        secret_value = self.client.get_secret_value(**sdk_options)
+        client = self.client
+        try:
+            secret_value = client.get_secret_value(**sdk_options)
+        except Exception as primary_error:
+            if self._failover_region is None or self._session is None:
+                raise
+            if not _is_transient_error(primary_error, client.meta.endpoint_url):
+                raise
+            replica_id = self._replica_id(name, self._failover_region)
+            if replica_id is None:
+                raise
+
+            try:
+                if self._failover_client is None:
+                    backup = self._session.client(
+                        "secretsmanager",
+                        region_name=self._failover_region,
+                        config=self._config,
+                    )
+                    if backup.meta.endpoint_url.rstrip("/") == client.meta.endpoint_url.rstrip("/"):
+                        raise ValueError("The primary and failover clients use the same endpoint")
+                    user_agent.register_feature_to_client(client=backup, feature="parameters")
+                    self._failover_client = backup
+                client = self._failover_client
+                sdk_options["SecretId"] = replica_id
+                secret_value = client.get_secret_value(**sdk_options)
+                if replica_id != name and secret_value.get("ARN") != replica_id:
+                    raise ValueError("The response did not identify the expected replica ARN")
+            except Exception as failover_error:
+                error = GetSecretError(
+                    f"Unable to retrieve secret in {self.client.meta.region_name} or {self._failover_region}",
+                )
+                error.failover_error = failover_error
+                raise error from primary_error
+
+        if self._failover_region:
+            logger.debug("Retrieved secret from Region %s", client.meta.region_name)
 
         if "SecretString" in secret_value:
             return secret_value["SecretString"]

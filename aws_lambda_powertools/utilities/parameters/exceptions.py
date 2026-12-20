@@ -8,7 +8,13 @@ class GetParameterError(Exception):
 
 
 class GetSecretError(GetParameterError):
-    """When a provider raises an exception on secret retrieval"""
+    """When a provider raises an exception on secret retrieval.
+
+    If both Regions fail, the primary exception is the cause and `failover_error`
+    holds the exception from the failover Region.
+    """
+
+    failover_error: Exception | None = None
 
 
 class TransformParameterError(Exception):
