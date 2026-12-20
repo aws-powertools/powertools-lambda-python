@@ -65,6 +65,7 @@ class SchemaValidationMiddleware(BaseMiddlewareHandler):
             JSON Schema to validate incoming event
         inbound_formats : dict | None, optional
             Custom formats containing a key (e.g. int64) and a value expressed as regex or callback returning bool, by default None
+        outbound_schema : dict | None, optional
             JSON Schema to validate outbound event, by default None
         outbound_formats : dict | None, optional
             Custom formats containing a key (e.g. int64) and a value expressed as regex or callback returning bool, by default None
@@ -117,9 +118,9 @@ class SchemaValidationMiddleware(BaseMiddlewareHandler):
 
         result = next_middleware(app)
 
-        if self.outbound_formats is not None:
+        if self.outbound_schema is not None:
             try:
-                validate(event=result.body, schema=self.inbound_schema, formats=self.inbound_formats)
+                validate(event=result.body, schema=self.outbound_schema, formats=self.outbound_formats)
             except SchemaValidationError as error:
                 return self.bad_response(error)
             except InvalidSchemaFormatError as error:

@@ -572,3 +572,58 @@ def test_global_middleware_not_found_preflight():
     # AND ensure middlewares are called
     assert result["statusCode"] == 204
     assert result["body"] == "middleware works"
+
+
+@pytest.mark.requires_validation
+def test_schema_validation_middleware_validates_response_against_outbound_schema(validation_schema):
+    # GIVEN an outbound schema different from the inbound one, and no outbound formats
+    from aws_lambda_powertools.event_handler.middlewares.schema_validation import SchemaValidationMiddleware
+
+    app = APIGatewayRestResolver()
+    outbound_schema = {
+        "type": "object",
+        "properties": {"status": {"type": "string"}},
+        "required": ["status"],
+    }
+    middleware = SchemaValidationMiddleware(inbound_schema=validation_schema, outbound_schema=outbound_schema)
+
+    @app.post("/my/path", middlewares=[middleware])
+    def post_lambda() -> Response:
+        return Response(200, content_types.APPLICATION_JSON, {"wrong_field": 123})
+
+    # WHEN calling the event handler with a response violating the outbound schema
+    result = app(load_event("apigatewayeSchemaMiddlwareValidEvent.json"), {})
+
+    # THEN response validation runs and rejects it
+    assert result["statusCode"] == 400
+    assert "Bad Response" in result["body"]
+    assert "['status']" in result["body"]
+
+
+@pytest.mark.requires_validation
+def test_schema_validation_middleware_accepts_response_matching_outbound_schema(validation_schema):
+    # GIVEN outbound formats supplied and a response matching the outbound (not inbound) schema
+    from aws_lambda_powertools.event_handler.middlewares.schema_validation import SchemaValidationMiddleware
+
+    app = APIGatewayRestResolver()
+    outbound_schema = {
+        "type": "object",
+        "properties": {"status": {"type": "string"}},
+        "required": ["status"],
+    }
+    middleware = SchemaValidationMiddleware(
+        inbound_schema=validation_schema,
+        outbound_schema=outbound_schema,
+        outbound_formats={},
+    )
+
+    @app.post("/my/path", middlewares=[middleware])
+    def post_lambda() -> Response:
+        return Response(200, content_types.APPLICATION_JSON, {"status": "ok"})
+
+    # WHEN calling the event handler
+    result = app(load_event("apigatewayeSchemaMiddlwareValidEvent.json"), {})
+
+    # THEN the response is validated against the outbound schema and passes
+    assert result["statusCode"] == 200
+    assert result["body"] == '{"status":"ok"}'
