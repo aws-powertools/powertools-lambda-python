@@ -69,34 +69,41 @@ def _convert_scalar(value: Any, type_hint: type) -> Any:
     return value
 
 
+def _convert_mapping(value: dict, type_hint: Any) -> dict:
+    args = get_args(type_hint)
+    value_type = args[1] if len(args) == 2 else Any
+    return {k: _from_json_compatible(v, value_type) for k, v in value.items()}
+
+
+def _convert_type(value: Any, type_hint: type) -> Any:
+    """A nested dataclass is rebuilt; anything else goes through the scalar rules and keeps its value on failure."""
+    if is_dataclass(type_hint) and isinstance(value, dict):
+        return _build_dataclass(type_hint, value)
+    try:
+        return _convert_scalar(value, type_hint)
+    except (ValueError, TypeError, InvalidOperation):
+        return value
+
+
 def _from_json_compatible(value: Any, type_hint: Any) -> Any:
     """Rebuild a stored value into the type declared on the dataclass field.
 
     Values that don't match the declared type are returned untouched, so records
     stored before this conversion existed keep being replayed as they were.
     """
-    origin = get_origin(type_hint)
-    result = value
-
     if value is None:
-        result = None
-    elif origin is Union or origin is UnionType:
-        result = _convert_union(value, type_hint)
-    elif origin in (list, set, frozenset, tuple) and isinstance(value, list):
-        result = _convert_sequence(value, origin, type_hint)
-    elif origin is dict and isinstance(value, dict):
-        args = get_args(type_hint)
-        value_type = args[1] if len(args) == 2 else Any
-        result = {k: _from_json_compatible(v, value_type) for k, v in value.items()}
-    elif isinstance(type_hint, type) and is_dataclass(type_hint) and isinstance(value, dict):
-        result = _build_dataclass(type_hint, value)
-    elif isinstance(type_hint, type):
-        try:
-            result = _convert_scalar(value, type_hint)
-        except (ValueError, TypeError, InvalidOperation):
-            result = value
+        return None
 
-    return result
+    origin = get_origin(type_hint)
+    if origin is Union or origin is UnionType:
+        return _convert_union(value, type_hint)
+    if origin in (list, set, frozenset, tuple) and isinstance(value, list):
+        return _convert_sequence(value, origin, type_hint)
+    if origin is dict and isinstance(value, dict):
+        return _convert_mapping(value, type_hint)
+    if isinstance(type_hint, type):
+        return _convert_type(value, type_hint)
+    return value
 
 
 def _build_dataclass(model: type[DataClass], data: dict) -> DataClass:
