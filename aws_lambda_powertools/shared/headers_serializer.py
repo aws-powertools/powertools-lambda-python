@@ -114,7 +114,7 @@ class SingleValueHeadersSerializer(BaseHeadersSerializer):
 
             if isinstance(values, str):
                 payload["headers"][key] = values
-            else:
+            elif values:
                 if len(values) > 1:
                     warnings.warn(
                         f"Can't encode more than one header value for the same key ('{key}') in the response. "
