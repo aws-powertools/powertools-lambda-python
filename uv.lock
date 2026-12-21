@@ -1,5 +1,5 @@
 version = 1
-revision = 3
+revision = 5
 requires-python = ">=3.10, <4.0.0"
 resolution-markers = [
     "python_full_version >= '3.15' and platform_python_implementation != 'PyPy'",
@@ -233,7 +233,7 @@ wheels = [
 
 [[package]]
 name = "aws-cdk-aws-lambda-python-alpha"
-version = "2.278.0a0"
+version = "2.279.0a0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aws-cdk-lib" },
@@ -241,9 +241,9 @@ dependencies = [
     { name = "jsii" },
     { name = "publication" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/33/08/19da903e644c97b86c41f01531e38ae7fd005fd175523d04769e1b8dff7f/aws_cdk_aws_lambda_python_alpha-2.278.0a0.tar.gz", hash = "sha256:7d0f84eed89eb67613ccc5745d1750014a89459a7cfb227c7a79000d5bf7a165", size = 102656, upload-time = "2026-11-20T20:38:56.883Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/74/f2/3283082bd905ea07692007f3e13e013eb259cc400579c7227117ee38c493/aws_cdk_aws_lambda_python_alpha-2.279.0a0.tar.gz", hash = "sha256:229c932a999aa0f22c5f711891cf7f907fa66253177c40ff387023e409d3af66", size = 103369, upload-time = "2026-12-11T16:33:34.181Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/22/61/5e8effdb5e08d8ca4eb405c7dffdf80a72a5c77a10d6f4957ac4a82f0419/aws_cdk_aws_lambda_python_alpha-2.278.0a0-py3-none-any.whl", hash = "sha256:8500858526dff946789fe28e306165a1185b80482ad4800d6c78c9c8fd4d1d2e", size = 101677, upload-time = "2026-11-20T20:38:01.881Z" },
+    { url = "https://files.pythonhosted.org/packages/d0/13/37424ca80b8137ad552e852344102873b7fca2572dd480fd123dd0c676d8/aws_cdk_aws_lambda_python_alpha-2.279.0a0-py3-none-any.whl", hash = "sha256:7e9018e3c657e1493defe397f4d18b38d184bf95cf23e47769acec5c6967efb4", size = 102349, upload-time = "2026-12-11T16:32:48.867Z" },
 ]
 
 [[package]]
