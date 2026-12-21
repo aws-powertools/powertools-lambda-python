@@ -401,7 +401,7 @@ class Logger:
         -------
             None
         """
-        self._logger.setLevel(self.initial_log_level)
+        self._logger.setLevel(getattr(self._logger, "powertools_log_level", self.initial_log_level))
         self._configure_sampling()
 
     def _configure_sampling(self) -> None:
@@ -926,8 +926,9 @@ class Logger:
         return None
 
     def setLevel(self, level: str | int | None) -> None:
-        self.initial_log_level = self._determine_log_level(level)
-        return self._logger.setLevel(self.initial_log_level)
+        log_level = self._determine_log_level(level)
+        self._logger.setLevel(log_level)
+        self._logger.powertools_log_level = log_level  # type: ignore[attr-defined]
 
     def addHandler(self, handler: logging.Handler) -> None:
         return self._logger.addHandler(handler)

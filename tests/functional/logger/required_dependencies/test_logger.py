@@ -268,6 +268,33 @@ def test_refresh_sample_rate_calculation_restores_explicit_level_after_sampling(
     assert logger.log_level == logging.WARNING
 
 
+def test_refresh_sample_rate_calculation_ignores_invalid_set_level(stdout, service_name):
+    # GIVEN the Logger is configured with a valid level
+    logger = Logger(service=service_name, level="INFO", sampling_rate=0.0, stream=stdout)
+
+    # WHEN setLevel is called with an invalid level name
+    with pytest.raises(ValueError, match="Unknown level: 'VERBOSE'"):
+        logger.setLevel("VERBOSE")
+
+    # THEN refreshing sampling does not raise and preserves the previous level
+    logger.refresh_sample_rate_calculation()
+    assert logger.log_level == logging.INFO
+
+
+def test_refresh_sample_rate_calculation_shares_explicit_level_across_same_service_loggers(stdout, service_name):
+    # GIVEN two Logger instances sharing the same service
+    app_logger = Logger(service=service_name, level="INFO", sampling_rate=0.0, stream=stdout)
+    shared_logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN the second logger updates the level
+    shared_logger.setLevel("WARNING")
+
+    # THEN refreshing sampling on the first logger preserves the updated level
+    app_logger.refresh_sample_rate_calculation()
+    assert app_logger.log_level == logging.WARNING
+    assert shared_logger.log_level == logging.WARNING
+
+
 def test_inject_lambda_context(lambda_context, stdout, service_name):
     # GIVEN Logger is initialized
     logger = Logger(service=service_name, stream=stdout)
