@@ -112,17 +112,27 @@ class SingleValueHeadersSerializer(BaseHeadersSerializer):
             if values is None:
                 continue
 
-            if isinstance(values, str):
-                payload["headers"][key] = values
-            elif values:
-                if len(values) > 1:
-                    warnings.warn(
-                        f"Can't encode more than one header value for the same key ('{key}') in the response. "
-                        "Did you enable multiValueHeaders on the ALB Target Group?",
-                        stacklevel=2,
-                    )
-
-                # We can only set one header per key, send the last one
-                payload["headers"][key] = values[-1]
+            value = self._single_value(key, values)
+            if value is not None:
+                payload["headers"][key] = value
 
         return payload
+
+    @staticmethod
+    def _single_value(key: str, values: str | list[str]) -> str | None:
+        """The one value the ALB can carry for a header: a string as is, the last item of a list, none if empty."""
+        if isinstance(values, str):
+            return values
+
+        if not values:
+            return None
+
+        if len(values) > 1:
+            warnings.warn(
+                f"Can't encode more than one header value for the same key ('{key}') in the response. "
+                "Did you enable multiValueHeaders on the ALB Target Group?",
+                stacklevel=2,
+            )
+
+        # We can only set one header per key, send the last one
+        return values[-1]
