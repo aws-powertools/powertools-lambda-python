@@ -1422,6 +1422,33 @@ def test_exact_route_registered_after_catch_all_takes_precedence():
     assert json.loads(result["body"]) == {"route": "health"}
 
 
+@pytest.mark.parametrize(
+    "first_rule, exact_rule, path",
+    [
+        pytest.param("/<name>", r"/robots\.txt", "/robots.txt", id="escaped dot after a dynamic route"),
+        pytest.param("/<version>/health", r"/v1\.0/health", "/v1.0/health", id="escaped dot in a version"),
+        pytest.param(".+", r"/robots\.txt", "/robots.txt", id="escaped dot after a catch-all"),
+    ],
+)
+def test_exact_route_with_escaped_punctuation_takes_precedence(first_rule: str, exact_rule: str, path: str):
+    # GIVEN an exact route that escapes its dot, registered after a route that also matches its path
+    app = APIGatewayRestResolver()
+
+    @app.get(first_rule)
+    def first(**route_keys):
+        return {"route": "first"}
+
+    @app.get(exact_rule)
+    def exact():
+        return {"route": "exact"}
+
+    # WHEN calling the event handler with the exact path
+    result = app({"httpMethod": "GET", "path": path}, None)
+
+    # THEN the escaped dot is literal, so the rule is still an exact route and wins
+    assert json.loads(result["body"]) == {"route": "exact"}
+
+
 def test_regex_routes_match_in_registration_order():
     # GIVEN two regex routes that both match a path
     app = APIGatewayRestResolver()

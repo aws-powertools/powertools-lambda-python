@@ -77,6 +77,8 @@ _ROUTE_REGEX = "^{}$"
 # A rule with any of these is a regex route (/files/.+), matched in registration order with the dynamic routes.
 # "." is left out so that exact paths such as /v1.0/health or /.well-known/jwks.json stay exact routes.
 _REGEX_METACHARACTERS = frozenset("^$*+?{}[]\\|()")
+# Escaped punctuation such as \. in /robots\.txt is literal, so it doesn't make a rule a regex route; \d or \w do.
+_ESCAPED_PUNCTUATION_PATTERN = re.compile(r"\\\W")
 _JSON_DUMP_CALL = partial(json.dumps, separators=(",", ":"), cls=Encoder)
 _ALB_MAX_RESPONSE_SIZE = 1024 * 1024
 
@@ -2594,7 +2596,9 @@ class ApiGatewayResolver(BaseRouter):
                 # This ensures that the most specific route is prioritized and processed first (studies/fetch).
                 # A regex rule without named groups (/files/.+) is not an exact path: it goes with the dynamic
                 # routes, so exact routes match first and regex routes match in registration order.
-                if _route.rule.groups > 0 or not _REGEX_METACHARACTERS.isdisjoint(rule):
+                if _route.rule.groups > 0 or not _REGEX_METACHARACTERS.isdisjoint(
+                    _ESCAPED_PUNCTUATION_PATTERN.sub("", rule),
+                ):
                     self._dynamic_routes.append(_route)
                 else:
                     self._static_routes.append(_route)
