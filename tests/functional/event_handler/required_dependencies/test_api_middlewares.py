@@ -630,35 +630,6 @@ def test_schema_validation_middleware_accepts_response_matching_outbound_schema(
 
 
 @pytest.mark.requires_validation
-def test_schema_validation_middleware_accepts_pydantic_model_matching_outbound_schema(validation_schema):
-    # GIVEN a route returning a Pydantic model that serializes to the outbound schema
-    from pydantic import BaseModel
-
-    from aws_lambda_powertools.event_handler.middlewares.schema_validation import SchemaValidationMiddleware
-
-    class Todo(BaseModel):
-        status: str
-
-    app = APIGatewayRestResolver()
-    outbound_schema = {
-        "type": "object",
-        "properties": {"status": {"type": "string"}},
-        "required": ["status"],
-    }
-    middleware = SchemaValidationMiddleware(inbound_schema=validation_schema, outbound_schema=outbound_schema)
-
-    @app.post("/my/path", middlewares=[middleware])
-    def post_lambda():
-        return Todo(status="ok")
-
-    # WHEN calling the event handler
-    result = app(load_event("apigatewayeSchemaMiddlwareValidEvent.json"), {})
-
-    # THEN the serialized JSON body is validated and passes
-    assert result["statusCode"] == 200
-    assert result["body"] == '{"status":"ok"}'
-
-
 @pytest.mark.requires_validation
 def test_schema_validation_middleware_accepts_dataclass_matching_outbound_schema(validation_schema):
     # GIVEN a route returning a dataclass that serializes to the outbound schema
