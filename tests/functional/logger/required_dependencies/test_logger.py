@@ -239,6 +239,35 @@ def test_setup_sampling_rate_env_var_with_percent_and_recalculate_manual_method(
     )
 
 
+def test_refresh_sample_rate_calculation_preserves_explicit_level(stdout, service_name):
+    # GIVEN the Logger has a level set after construction, with sampling disabled
+    logger = Logger(service=service_name, level="INFO", sampling_rate=0.0, stream=stdout)
+    logger.setLevel("WARNING")
+
+    # WHEN the sampling calculation is refreshed
+    logger.refresh_sample_rate_calculation()
+
+    # THEN the explicitly configured level remains unchanged
+    assert logger.log_level == logging.WARNING
+
+
+def test_refresh_sample_rate_calculation_restores_explicit_level_after_sampling(monkeypatch, stdout, service_name):
+    # GIVEN the Logger has an explicit baseline and sampling can select and skip an invocation
+    logger = Logger(service=service_name, level="INFO", sampling_rate=0.5, stream=stdout)
+    logger.setLevel("WARNING")
+    sample_results = iter((0.0, 1.0))
+    monkeypatch.setattr(random, "random", lambda: next(sample_results))
+
+    # WHEN one invocation is sampled and the next is not
+    logger.refresh_sample_rate_calculation()
+    sampled_level = logger.log_level
+    logger.refresh_sample_rate_calculation()
+
+    # THEN sampling temporarily lowers the level and the next refresh restores the baseline
+    assert sampled_level == logging.DEBUG
+    assert logger.log_level == logging.WARNING
+
+
 def test_inject_lambda_context(lambda_context, stdout, service_name):
     # GIVEN Logger is initialized
     logger = Logger(service=service_name, stream=stdout)

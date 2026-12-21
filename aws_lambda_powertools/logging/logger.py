@@ -926,7 +926,8 @@ class Logger:
         return None
 
     def setLevel(self, level: str | int | None) -> None:
-        return self._logger.setLevel(self._determine_log_level(level))
+        self.initial_log_level = self._determine_log_level(level)
+        return self._logger.setLevel(self.initial_log_level)
 
     def addHandler(self, handler: logging.Handler) -> None:
         return self._logger.addHandler(handler)
