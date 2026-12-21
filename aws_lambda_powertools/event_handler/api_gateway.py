@@ -74,6 +74,9 @@ _SAFE_URI = "-._~()'!*:@,;=+&$"  # https://www.ietf.org/rfc/rfc3986.txt
 _UNSAFE_URI = r"%<> \[\]{}|^"
 _NAMED_GROUP_BOUNDARY_PATTERN = rf"(?P\1[{_SAFE_URI}{_UNSAFE_URI}\\w]+)"
 _ROUTE_REGEX = "^{}$"
+# A rule with any of these is a regex route (/files/.+), matched in registration order with the dynamic routes.
+# "." is left out so that exact paths such as /v1.0/health or /.well-known/jwks.json stay exact routes.
+_REGEX_METACHARACTERS = frozenset("^$*+?{}[]\\|()")
 _JSON_DUMP_CALL = partial(json.dumps, separators=(",", ":"), cls=Encoder)
 _ALB_MAX_RESPONSE_SIZE = 1024 * 1024
 
@@ -2589,7 +2592,9 @@ class ApiGatewayResolver(BaseRouter):
                 # We store dynamic (/studies/{studyid}) and static routes (/studies/fetch) separately.
                 # Then attempt a match for static routes before dynamic routes.
                 # This ensures that the most specific route is prioritized and processed first (studies/fetch).
-                if _route.rule.groups > 0:
+                # A regex rule without named groups (/files/.+) is not an exact path: it goes with the dynamic
+                # routes, so exact routes match first and regex routes match in registration order.
+                if _route.rule.groups > 0 or not _REGEX_METACHARACTERS.isdisjoint(rule):
                     self._dynamic_routes.append(_route)
                 else:
                     self._static_routes.append(_route)

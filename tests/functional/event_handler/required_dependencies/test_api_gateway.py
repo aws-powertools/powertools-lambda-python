@@ -1376,6 +1376,71 @@ def test_route_rule_supports_documented_catch_all_regex(rule: str, path: str, ex
     assert json.loads(result["body"]) == expected_route_keys
 
 
+def test_catch_all_registered_last_does_not_shadow_dynamic_routes():
+    # GIVEN a dynamic route and the catch-all routes registered after it, as the "Catch-all routes" docs advise
+    app = APIGatewayRestResolver()
+
+    @app.get("/users/<user_id>")
+    def get_user(user_id: str):
+        return {"route": "get_user", "user_id": user_id}
+
+    @app.get("/users/<user_id>/files/.+")
+    def get_user_files(user_id: str):
+        return {"route": "get_user_files", "user_id": user_id}
+
+    @app.get(".+")
+    def catch_all():
+        return {"route": "catch-all"}
+
+    # WHEN calling the event handler with paths of the dynamic routes and with another path
+    user = app({"httpMethod": "GET", "path": "/users/123"}, None)
+    files = app({"httpMethod": "GET", "path": "/users/123/files/docs/report.txt"}, None)
+    other = app({"httpMethod": "GET", "path": "/orders/1"}, None)
+
+    # THEN the dynamic routes handle their paths and the catch-all only the rest
+    assert json.loads(user["body"]) == {"route": "get_user", "user_id": "123"}
+    assert json.loads(files["body"]) == {"route": "get_user_files", "user_id": "123"}
+    assert json.loads(other["body"]) == {"route": "catch-all"}
+
+
+def test_exact_route_registered_after_catch_all_takes_precedence():
+    # GIVEN a catch-all route registered before an exact route
+    app = APIGatewayRestResolver()
+
+    @app.get(".+")
+    def catch_all():
+        return {"route": "catch-all"}
+
+    @app.get("/health")
+    def health():
+        return {"route": "health"}
+
+    # WHEN calling the event handler with the exact path
+    result = app({"httpMethod": "GET", "path": "/health"}, None)
+
+    # THEN the exact route wins over the regex route, whatever the registration order
+    assert json.loads(result["body"]) == {"route": "health"}
+
+
+def test_regex_routes_match_in_registration_order():
+    # GIVEN two regex routes that both match a path
+    app = APIGatewayRestResolver()
+
+    @app.get("/files/<name>")
+    def get_file(name: str):
+        return {"route": "get_file"}
+
+    @app.get("/files/.+")
+    def catch_all():
+        return {"route": "catch-all"}
+
+    # WHEN calling the event handler with a path that both match
+    result = app({"httpMethod": "GET", "path": "/files/readme"}, None)
+
+    # THEN the first registered route wins, as the "Catch-all routes" docs say
+    assert json.loads(result["body"]) == {"route": "get_file"}
+
+
 def test_similar_dynamic_routes():
     # GIVEN
     app = ApiGatewayResolver()
