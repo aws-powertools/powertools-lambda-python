@@ -32,6 +32,10 @@ on:
         description: Deployment environment
         type: string
         required: true
+      partition:
+        description: Partition to verify, China or GovCloud
+        type: string
+        required: true
       version:
         description: Layer version to verify
         type: string
