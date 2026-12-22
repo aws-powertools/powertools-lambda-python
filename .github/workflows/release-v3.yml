@@ -144,7 +144,7 @@ jobs:
         run: cat pyproject.toml
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.19"
           enable-cache: true
@@ -184,7 +184,7 @@ jobs:
           artifact_name: ${{ needs.seal.outputs.artifact_name }}
 
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.19"
           enable-cache: true
@@ -366,6 +366,71 @@ jobs:
       source_code_artifact_name: ${{ needs.seal.outputs.artifact_name }}
       source_code_integrity_hash: ${{ needs.seal.outputs.integrity_hash }}
       skip_lambda_layer: ${{ inputs.skip_lambda_layer }}
+
+  # Copy the new layer version to China and GovCloud, one runtime at a time per partition so two runs never
+  # touch the same partition at once. The Balancer checks the partition is at N-1, compares SHA and visibility
+  # with commercial and treats an existing matching version as a no-op, so a rerun of this job is safe.
+  sync_layer_china:
+    needs: [seal, publish_layer]
+    if: ${{ !inputs.skip_lambda_layer }}
+    secrets: inherit
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        python_version: [python310, python311, python312, python313, python314, python315]
+    uses: ./.github/workflows/layers_partition_balance.yml
+    with:
+      environment: Prod
+      partition: China
+      python_version: ${{ matrix.python_version }}
+      start_version: ${{ inputs.layer_documentation_version }}
+      end_version: ${{ inputs.layer_documentation_version }}
+      architecture: both
+      dry_run: false
+
+  sync_layer_govcloud:
+    needs: [seal, publish_layer]
+    if: ${{ !inputs.skip_lambda_layer }}
+    secrets: inherit
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        python_version: [python310, python311, python312, python313, python314, python315]
+    uses: ./.github/workflows/layers_partition_balance.yml
+    with:
+      environment: Prod
+      partition: GovCloud
+      python_version: ${{ matrix.python_version }}
+      start_version: ${{ inputs.layer_documentation_version }}
+      end_version: ${{ inputs.layer_documentation_version }}
+      architecture: both
+      dry_run: false
+
+  verify_layer_partitions:
+    needs: [sync_layer_china, sync_layer_govcloud]
+    if: ${{ !inputs.skip_lambda_layer }}
+    secrets: inherit
+    permissions:
+      id-token: write
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [China, GovCloud]
+    uses: ./.github/workflows/layers_partition_verify.yml
+    with:
+      environment: Prod
+      partition: ${{ matrix.partition }}
+      version: ${{ inputs.layer_documentation_version }}
+      partition_version: ${{ inputs.layer_documentation_version }}
 
   post_release:
     needs: [seal, release, publish_layer]
