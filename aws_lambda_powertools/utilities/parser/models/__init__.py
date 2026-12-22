@@ -27,10 +27,13 @@ if TYPE_CHECKING:
         ApiGatewayAuthorizerRequestV2,
         APIGatewayProxyEventV2Model,
         RequestContextV2,
+        RequestContextV2Authentication,
         RequestContextV2Authorizer,
         RequestContextV2AuthorizerIam,
         RequestContextV2AuthorizerIamCognito,
         RequestContextV2AuthorizerJwt,
+        RequestContextV2ClientCert,
+        RequestContextV2ClientCertValidity,
         RequestContextV2Http,
     )
     from .appsync import AppSyncResolverEventModel
@@ -151,6 +154,7 @@ if TYPE_CHECKING:
     from .sns import SnsModel, SnsNotificationModel, SnsRecordModel
     from .sqs import SqsAttributesModel, SqsModel, SqsMsgAttributeModel, SqsRecordModel
     from .transfer_family import TransferFamilyAuthorizer
+    from .tumbling_window import TumblingWindowEventModel, TumblingWindowModel
     from .vpc_lattice import VpcLatticeModel
     from .vpc_latticev2 import VpcLatticeV2Model
 
@@ -176,10 +180,13 @@ _MODEL_MODULES = {
     "ApiGatewayAuthorizerRequestV2": "apigwv2",
     "APIGatewayProxyEventV2Model": "apigwv2",
     "RequestContextV2": "apigwv2",
+    "RequestContextV2Authentication": "apigwv2",
     "RequestContextV2Authorizer": "apigwv2",
     "RequestContextV2AuthorizerIam": "apigwv2",
     "RequestContextV2AuthorizerIamCognito": "apigwv2",
     "RequestContextV2AuthorizerJwt": "apigwv2",
+    "RequestContextV2ClientCert": "apigwv2",
+    "RequestContextV2ClientCertValidity": "apigwv2",
     "RequestContextV2Http": "apigwv2",
     "AppSyncResolverEventModel": "appsync",
     "AppSyncEventsModel": "appsync_events",
@@ -277,6 +284,8 @@ _MODEL_MODULES = {
     "SqsMsgAttributeModel": "sqs",
     "SqsRecordModel": "sqs",
     "TransferFamilyAuthorizer": "transfer_family",
+    "TumblingWindowEventModel": "tumbling_window",
+    "TumblingWindowModel": "tumbling_window",
     "VpcLatticeModel": "vpc_lattice",
     "VpcLatticeV2Model": "vpc_latticev2",
 }
@@ -317,6 +326,9 @@ __all__ = [
     "RequestContextV2AuthorizerJwt",
     "RequestContextV2AuthorizerIam",
     "RequestContextV2AuthorizerIamCognito",
+    "RequestContextV2Authentication",
+    "RequestContextV2ClientCert",
+    "RequestContextV2ClientCertValidity",
     "CloudWatchLogsData",
     "CloudWatchLogsDecode",
     "CloudWatchLogsLogEvent",
@@ -392,6 +404,8 @@ __all__ = [
     "S3SqsEventNotificationModel",
     "S3SqsEventNotificationRecordModel",
     "TransferFamilyAuthorizer",
+    "TumblingWindowEventModel",
+    "TumblingWindowModel",
     "APIGatewayProxyEventModel",
     "APIGatewayEventRequestContext",
     "APIGatewayEventAuthorizer",

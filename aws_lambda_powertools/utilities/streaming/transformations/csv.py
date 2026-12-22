@@ -52,7 +52,8 @@ class CsvTransform(BaseTransform):
         # S3Object re-creates its transformed stream), and each call must see the original options.
         options = dict(self.transform_options)
         encoding = options.pop("encoding", "utf-8")
-        newline = options.pop("newline", None)
+        # csv expects newline="" so that line breaks inside quoted fields are kept as they are
+        newline = options.pop("newline", "")
 
         # csv module needs an Iterator[str], so we wrap the underlying stream into a TextIO
         iterator = io.TextIOWrapper(input_stream, encoding=encoding, newline=newline)
