@@ -422,3 +422,22 @@ def test_kafka_consumer_metadata_fields(kafka_event_with_json_data, lambda_conte
     assert result.partition == kafka_event["records"]["my-topic-1"][0]["partition"]
     assert result.offset == kafka_event["records"]["my-topic-1"][0]["offset"]
     assert result.timestamp == kafka_event["records"]["my-topic-1"][0]["timestamp"]
+
+
+@pytest.mark.parametrize("tombstone", [{}, {"value": None}], ids=["value_missing", "value_null"])
+def test_kafka_consumer_tombstone_record_has_no_value(kafka_event_with_json_data, lambda_context, tombstone):
+    # GIVEN a tombstone record, which Lambda delivers without a value or with a null one
+    event = deepcopy(kafka_event_with_json_data)
+    record = event["records"]["my-topic-1"][0]
+    del record["value"]
+    record.update(tombstone)
+
+    @kafka_consumer(schema_config=SchemaConfig(value_schema_type="JSON", key_schema_type="JSON"))
+    def handler(event: ConsumerRecords, context):
+        return [(record.key, record.value, record.original_value) for record in event.records]
+
+    # WHEN the handler reads the record
+    result = handler(event, lambda_context)
+
+    # THEN the key is still deserialized and the value is None instead of raising
+    assert result == [({"user_id": "123"}, None, None)]

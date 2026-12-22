@@ -3,6 +3,7 @@ from datetime import datetime
 from typing import Any
 
 import boto3
+from mypy_boto3_lambda.client import LambdaClient
 from mypy_boto3_logs.client import CloudWatchLogsClient
 from pydantic import BaseModel
 from retry import retry
@@ -30,6 +31,7 @@ class LogFetcher:
         log_client: CloudWatchLogsClient | None = None,
         filter_expression: str | None = None,
         minimum_log_entries: int = 1,
+        lambda_client: LambdaClient | None = None,
     ):
         """Fetch and expose Powertools for AWS Lambda (Python) Logger logs from CloudWatch Logs
 
@@ -45,12 +47,15 @@ class LogFetcher:
             CloudWatch Logs Filter Pattern expression, by default "message"
         minimum_log_entries: int
             Minimum number of log entries to be retrieved before exhausting retry attempts
+        lambda_client : LambdaClient | None, optional
+            AWS Lambda client used to find the function's log group, by default boto3.client('lambda')
         """
         self.function_name = function_name
         self.start_time = int(start_time.timestamp())
         self.log_client = log_client or boto3.client("logs")
+        self.lambda_client = lambda_client or boto3.client("lambda")
         self.filter_expression = filter_expression or "message"  # Logger message key
-        self.log_group = f"/aws/lambda/{self.function_name}"
+        self.log_group = self._resolve_log_group()
         self.minimum_log_entries = minimum_log_entries
         self.logs: list[Log] = self._get_logs()
 
@@ -97,6 +102,15 @@ class LogFetcher:
             Whether keys are present
         """
         return all(hasattr(log, key) for log in self.logs for key in keys)
+
+    def _resolve_log_group(self) -> str:
+        """The log group the function writes to.
+
+        The E2E stacks give each function a managed log group (see `BaseInfrastructure.create_lambda_functions`),
+        so the name is not the `/aws/lambda/<function>` default. Ask Lambda instead of guessing.
+        """
+        config = self.lambda_client.get_function_configuration(FunctionName=self.function_name)
+        return config.get("LoggingConfig", {}).get("LogGroup") or f"/aws/lambda/{self.function_name}"
 
     def _get_logs(self) -> list[Log]:
         ret = self.log_client.filter_log_events(
