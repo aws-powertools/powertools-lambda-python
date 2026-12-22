@@ -174,10 +174,9 @@ The bump uses shell replacements, preserves locked dependencies, and does not in
 1. **Run [end-to-end tests](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/run-e2e-tests.yml)** and ensure they pass
 2. **Trigger Release v3 workflow** - Run the [`Release v3`](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/release-v3.yml) workflow with two inputs: the new Powertools version (check [latest version](https://pypi.org/project/aws-lambda-powertools/)) and the new Lambda Layer version number. To find the new Lambda Layer version number, go to this [page](https://docs.powertools.aws.dev/lambda/python/latest/#python-313) and increase the version by one (N + 1).
 3. **Monitor the release workflow** - it runs tests, publishes to PyPI, deploys Lambda layers to Beta and Prod environments across all commercial regions, runs canary tests, and updates documentation. If it fails, see the [Re-run partial failed Release workflow](#re-run-partial-failed-release-workflow) section
-4. **Deploy GovCloud layers** - Run the [`Layer Deployment (GovCloud)`](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/layer_govcloud.yml) workflow with `develop` branch, `Prod` environment, and the Layer version number from step 2.
-5. **Deploy China layers** - Run the [`Layer Balancer (Partitions)`](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/layers_partition_balance.yml) workflow for each supported Python runtime with the `develop` branch, `Prod` environment, `China` partition, both architectures, and the Layer version number from step 2. Run it first as a dry run, then publish after it succeeds.
-6. **Review and merge documentation/version PRs** - two PRs will be created to update documentation and bump version files. Review, approve and merge both after the partition deployments succeed (order doesn't matter).
-7. **Update documentation** - Run the [`Rebuild latest docs`](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/rebuild_latest_docs.yml) workflow with `develop` branch and the PyPI package version
+4. **Check the partition sync** - the release workflow copies the new layer version to China and GovCloud for every runtime and verifies it, right after the commercial layers. If one of those jobs fails, re-run the failed jobs; if you need to catch a partition up by hand, run the [`Layer Balancer (Partitions)`](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/layers_partition_balance.yml) workflow for that runtime with the `develop` branch, `Prod` environment, the partition, both architectures and `start_version` = `end_version` = the new layer version, dry run first, then publish.
+5. **Review and merge documentation/version PRs** - two PRs will be created to update documentation and bump version files. Review, approve and merge both after the partition sync succeeds (order doesn't matter).
+6. **Update documentation** - Run the [`Rebuild latest docs`](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/rebuild_latest_docs.yml) workflow with `develop` branch and the PyPI package version
 
 Once complete, you can start drafting the release notes to let customers know **what changed and what's in it for them (a.k.a why they should care)**. We have guidelines in the [release notes](#drafting-release-notes) section so you know what good looks like.
 
@@ -287,10 +286,11 @@ Visit the [Releases page](https://github.com/aws-powertools/powertools-lambda-py
 
 Make sure the `tag` field reflects the new version you're releasing, the target branch field is set to `develop`, and `release title` matches your tag e.g., `v1.26.0`.
 
-You'll notice we group all changes based on their [labels](#labels) like `feature`, `bug`, `documentation`, etc.
-!!! question inline end "Spotted a typo?"
+Release Drafter groups changes by the Conventional Commits type in the PR title. For example, `fix` goes under bug fixes even if the PR also changes documentation. Breaking changes and PRs labeled `deprecated` take priority. The `skip-changelog` label omits a PR from the draft.
 
-    Edit the respective PR title/labels and run the [Release Drafter workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/release-drafter.yml).
+!!! question inline end "Spotted a typo or a PR in the wrong section?"
+
+    Check the PR title and any matching [labels in the configuration](https://github.com/aws-powertools/powertools-lambda-python/blob/develop/.github/release-drafter.yml). Correct the title or label and rerun the [Release Drafter workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/release-drafter.yml).
 
 !!! question "All good, what's next?"
 
@@ -321,7 +321,9 @@ You can manually trigger the `pre-release` workflow to publish alpha releases _(
 
 ### Run end to end tests
 
-E2E tests run nightly on `develop` and manually via the [run-e2e-tests workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/run-e2e-tests.yml): dispatch it from a branch, or pass a pull request number to test that PR's code before merging it, and run it before a release. They no longer run on every push to `develop`: each run deploys dozens of stacks, and back-to-back pushes used to cancel each other mid-deploy and leave resources behind.
+E2E tests run nightly on `develop` and manually via the [run-e2e-tests workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/run-e2e-tests.yml): dispatch it from a branch, or pass a pull request number to test that PR's code before merging it, and run it before a release.
+
+They no longer run on every push to `develop`: each run deploys dozens of stacks, and back-to-back pushes used to cancel each other mid-deploy and leave resources behind.
 
 To run locally, you need [AWS CDK CLI](https://docs.aws.amazon.com/cdk/v2/guide/getting_started.html#getting_started_prerequisites) and an [account bootstrapped](https://docs.aws.amazon.com/cdk/v2/guide/bootstrapping.html) (`cdk bootstrap`). With a default AWS CLI profile configured, or `AWS_PROFILE` environment variable set, run `make e2e tests`.
 
@@ -498,15 +500,23 @@ classDiagram
 
 ### Foundation
 
-Some resources are expensive to create and are not specific to the Python runtime under test: the VPC with its NAT gateway, the security groups, the ElastiCache Serverless cache used by the Redis idempotency tests, and the ALB used by the Event Handler tests. They live in a **foundation stack** (`tests/e2e/foundation`) deployed once per account and region by the [E2E foundation](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/e2e_foundation.yml) workflow, not by pytest.
+Some resources are expensive to create and are not specific to the Python runtime under test: the VPC with its NAT gateway, the security groups, the ElastiCache Serverless cache used by the Redis idempotency tests, and the ALB used by the Event Handler tests.
 
-The foundation publishes what the tests need under a versioned SSM namespace, `/powertools/e2e/foundation/<version>/`: VPC id, subnets, availability zones, the Lambda security group, the cache endpoint and the ALB attributes. `BaseInfrastructure` reads them once and exposes `foundation`, `foundation_vpc()`, `foundation_lambda_security_group()`, `foundation_alb()` and `runtime_port()`. Each runtime owns a block of ten listener ports on the shared ALB (`8100-8109` for 3.10 up to `8150-8159` for 3.15), so the six runtimes run in parallel without colliding.
+They live in a **foundation stack** (`tests/e2e/foundation`) deployed once per account and region by the [E2E foundation](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/e2e_foundation.yml) workflow, not by pytest.
 
-**Adding a Python runtime** needs nothing in the foundation: `runtime_port()` derives the port block from the interpreter version, so 3.16 gets `8160-8169` on the same ALB, and the cache and VPC are version-agnostic. The per-runtime touchpoints stay where they are today: `_determine_runtime_version()` and the layer's `compatible_runtimes` in `tests/e2e/utils/infrastructure.py`, and the `version` matrix of the E2E workflow.
+The foundation publishes what the tests need under a versioned SSM namespace, `/powertools/e2e/foundation/<version>/`: VPC id, subnets, availability zones, the Lambda security group, the cache endpoint and the ALB attributes.
+
+`BaseInfrastructure` reads them once and exposes `foundation`, `foundation_vpc()`, `foundation_lambda_security_group()`, `foundation_alb()` and `runtime_port()`. Each runtime owns a block of ten listener ports on the shared ALB (`8100-8109` for 3.10 up to `8150-8159` for 3.15), so the six runtimes run in parallel without colliding.
+
+**Adding a Python runtime** needs nothing in the foundation: `runtime_port()` derives the port block from the interpreter version, so 3.16 gets `8160-8169` on the same ALB, and the cache and VPC are version-agnostic.
+
+The per-runtime touchpoints stay where they are today: `_determine_runtime_version()` and the layer's `compatible_runtimes` in `tests/e2e/utils/infrastructure.py`, and the `version` matrix of the E2E workflow.
 
 To change the foundation, deploy a new version next to the current one, point the E2E workflow at it with `POWERTOOLS_E2E_FOUNDATION_VERSION`, and destroy the old version once no run depends on it. The nightly cleanup never touches a stack tagged `powertools:role=foundation`.
 
-The same [cleanup workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/e2e_cleanup.yml) also deletes log groups named `testV3*` or `/aws/lambda/testV3*` older than a day. Lambda delivers logs a few seconds late, so the last events of a deleted function recreate its log group after the stack removed it, and the functions CDK adds for bucket deployments never get a managed log group. Dispatch it with `dry_run=true` to see what it would delete.
+The same [cleanup workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/e2e_cleanup.yml) also deletes log groups named `testV3*` or `/aws/lambda/testV3*` older than a day. Dispatch it with `dry_run=true` to see what it would delete.
+
+Lambda delivers logs a few seconds late, so the last events of a deleted function recreate its log group after the stack removed it, and the functions CDK adds for bucket deployments never get a managed log group.
 
 ### Authoring a new feature E2E test
 
