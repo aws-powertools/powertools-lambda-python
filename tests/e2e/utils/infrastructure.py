@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 # unique travels through this variable so pytest and CDK agree on the name before anything is deployed,
 # and the teardown can target the right stack even when the deploy fails and no outputs file exists.
 STACK_SUFFIX_ENV = "POWERTOOLS_E2E_STACK_SUFFIX"
-STACK_DELETE_TIMEOUT_SECONDS = 900
+STACK_DELETE_TIMEOUT_SECONDS = 300
 
 
 class BaseInfrastructure(InfrastructureProvider):
@@ -218,10 +218,15 @@ class BaseInfrastructure(InfrastructureProvider):
     def delete(self, timeout_seconds: int = STACK_DELETE_TIMEOUT_SECONDS) -> None:
         """Delete the CloudFormation stack and wait until it is gone.
 
-        A stack that no longer exists counts as deleted. A deletion that fails or does not finish within
-        ``timeout_seconds`` raises ``RuntimeError`` naming the stack and the resources that failed, unless
+        A stack that no longer exists counts as deleted. A deletion that fails, or that shows no progress within
+        ``timeout_seconds``, raises ``RuntimeError`` naming the stack and the resources that failed, unless
         another exception is already propagating (a failed deploy or test), in which case the cleanup error
         is logged and the original exception is left untouched.
+
+        A deletion that is still making progress at the deadline is slow, not stuck: a Lambda function in a VPC
+        can take CloudFormation 15 to 20 minutes to delete while Lambda releases its network interfaces. That
+        case is logged with the resources still deleting and the stack is left to finish on its own; the nightly
+        cleanup reports it if it never does.
         """
         original_error = sys.exc_info()[1]
         try:
@@ -250,24 +255,44 @@ class BaseInfrastructure(InfrastructureProvider):
                 WaiterConfig={"Delay": delay, "MaxAttempts": max(1, timeout_seconds // delay)},
             )
         except WaiterError as exc:
-            reasons = self._failed_resource_reasons()
+            failed, pending = self._resource_status_after_timeout()
+            if pending and not failed:
+                logger.warning(
+                    f"Stack {self.stack_name} is still deleting after {timeout_seconds}s, leaving it to finish. "
+                    f"Still deleting: {pending}",
+                )
+                return
             raise RuntimeError(
                 f"Stack {self.stack_name} was not deleted within {timeout_seconds}s ({exc.kwargs.get('reason', exc)}). "
-                f"Failed resources: {reasons or 'none reported'}",
+                f"Failed resources: {failed or 'none reported'}. Still deleting: {pending or 'none'}",
             ) from exc
 
-    def _failed_resource_reasons(self) -> list[str]:
+    def _resource_status_after_timeout(self) -> tuple[list[str], list[str]]:
+        """Resources that failed to delete, and resources still being deleted, from the latest event of each.
+
+        The second list is what tells a slow deletion (a Lambda function in a VPC, a KMS key) from a stuck one.
+        """
         try:
             events = self.cfn.describe_stack_events(StackName=self.stack_name).get("StackEvents", [])
         except ClientError as exc:
             if self._is_missing_stack_error(exc):
-                return []
+                return [], []
             raise
-        return [
-            f"{event.get('LogicalResourceId')} ({event.get('ResourceType')}): {event.get('ResourceStatusReason', '')}"
-            for event in events
-            if str(event.get("ResourceStatus", "")).endswith("FAILED")
-        ]
+
+        failed: list[str] = []
+        pending: list[str] = []
+        seen: set[str] = set()
+        for event in events:  # newest first
+            logical_id = str(event.get("LogicalResourceId"))
+            if logical_id in seen or event.get("ResourceType") == "AWS::CloudFormation::Stack":
+                continue
+            seen.add(logical_id)
+            status = str(event.get("ResourceStatus", ""))
+            if status.endswith("FAILED"):
+                failed.append(f"{logical_id} ({event.get('ResourceType')}): {event.get('ResourceStatusReason', '')}")
+            elif status.endswith("IN_PROGRESS"):
+                pending.append(f"{logical_id} ({event.get('ResourceType')})")
+        return failed, pending
 
     @staticmethod
     def _is_missing_stack_error(exc: ClientError) -> bool:

@@ -5,12 +5,16 @@ name: E2E leftovers cleanup
 # 1. Assume the test account role
 # 2. List CloudFormation stacks tagged powertools:project=aws-lambda-powertools-python-e2e that are older than
 #    the configured age, skipping the foundation stack
-# 3. Delete them one by one, waiting for each, and fail the job if any could not be deleted
+# 3. Delete them one by one, waiting for each
+# 4. Delete log groups named testV3* or /aws/lambda/testV3* older than the same age: Lambda recreates a function's
+#    log group when late events arrive after the stack removed it, and CDK's bucket deployment functions never
+#    get a managed one
+# 5. Fail the job if anything could not be deleted
 #
 # USAGE
 #
 # Runs nightly before the E2E suite. Dispatch it manually with dry_run=true to see what it would delete.
-# Only tagged stacks are ever considered, so it cannot reach anything else in the account.
+# Only tagged stacks and E2E-prefixed log groups are ever considered, so it cannot reach anything else in the account.
 
 on:
   workflow_dispatch:
@@ -59,7 +63,7 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --no-build --only-group dev
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_TEST_ROLE_ARN }}
           aws-region: ${{ env.AWS_DEFAULT_REGION }}
