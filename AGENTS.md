@@ -30,7 +30,7 @@ Do not run the full suite with `pytest -n auto`; collection differs between work
 - Tests for the change. A bug fix adds a test that fails on `develop` and passes with the fix.
 - Functional tests use the public API only, the way a customer would call it. Never test internal methods: do not call or patch private methods, do not assert on private attributes.
 - Existing tests are not modified or deleted unless the PR proves the old behaviour was a bug. Say so in the description.
-- `ruff`, `mypy` and the test suite green on Python 3.10 to 3.14. CI runs all five.
+- `ruff`, `mypy` and the test suite green on Python 3.10 to 3.15. CI runs all six.
 - Behaviour changes update the docs page and its example under `examples/<utility>/src/`.
 
 ## Things we do not do
