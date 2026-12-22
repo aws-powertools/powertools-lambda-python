@@ -40,6 +40,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise TypeError("Response has keys that serialize to the same JSON key")
+    return dict(pairs)
+
+
 class _IdempotencyKeyEncoder(Encoder):
     """Extend hash serialization while preserving values the existing encoder supports."""
 
@@ -335,7 +342,12 @@ class BasePersistenceLayer(ABC):
             return None
 
         try:
-            response_data = json.dumps(result, cls=Encoder, sort_keys=True)
+            try:
+                response_data = json.dumps(result, cls=Encoder, sort_keys=True)
+            except TypeError:
+                # mixed key types (200 and "default") can't be sorted, and 200 and "200" collide unsorted
+                response_data = json.dumps(result, cls=Encoder)
+                json.loads(response_data, object_pairs_hook=_reject_duplicate_keys)
         except Exception as exc:
             # Nothing was written yet, so clear the in progress record to let the next call
             # with the same payload run the function again instead of failing as in progress.
