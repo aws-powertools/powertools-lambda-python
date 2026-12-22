@@ -32,6 +32,10 @@ on:
         description: Deployment environment
         type: string
         required: true
+      partition:
+        description: Partition to verify, China or GovCloud
+        type: string
+        required: true
       version:
         description: Layer version to verify
         type: string
@@ -58,16 +62,20 @@ jobs:
         name: Partition (China)
         if: ${{ inputs.partition == 'China' }}
         run: |
-          echo regions='["cn-north-1"]'>> "$GITHUB_OUTPUT"
-          echo partition='aws-cn'>> "$GITHUB_OUTPUT"
-          echo aud='sts.amazonaws.com.cn'>> "$GITHUB_OUTPUT"
+          {
+            echo regions='["cn-north-1"]'
+            echo partition='aws-cn'
+            echo aud='sts.amazonaws.com.cn'
+          } >> "$GITHUB_OUTPUT"
       - id: regions_govcloud
         name: Partition (GovCloud)
         if: ${{ inputs.partition == 'GovCloud' }}
         run: |
-          echo regions='["us-gov-east-1", "us-gov-west-1"]'>> "$GITHUB_OUTPUT"
-          echo partition='aws-us-gov'>> "$GITHUB_OUTPUT"
-          echo aud='sts.amazonaws.com'>> "$GITHUB_OUTPUT"
+          {
+            echo regions='["us-gov-east-1", "us-gov-west-1"]'
+            echo partition='aws-us-gov'
+            echo aud='sts.amazonaws.com'
+          } >> "$GITHUB_OUTPUT"
   commercial:
     runs-on: ubuntu-latest
     permissions:
@@ -84,12 +92,13 @@ jobs:
           - AWSLambdaPowertoolsPythonV3-python312
           - AWSLambdaPowertoolsPythonV3-python313
           - AWSLambdaPowertoolsPythonV3-python314
+          - AWSLambdaPowertoolsPythonV3-python315
         arch:
           - arm64
           - x86_64
     steps:
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_IAM_ROLE }}
           aws-region: us-east-1
@@ -130,6 +139,7 @@ jobs:
           - AWSLambdaPowertoolsPythonV3-python312
           - AWSLambdaPowertoolsPythonV3-python313
           - AWSLambdaPowertoolsPythonV3-python314
+          - AWSLambdaPowertoolsPythonV3-python315
         arch:
           - arm64
           - x86_64
@@ -142,7 +152,7 @@ jobs:
         run: |
           echo 'CONVERTED_REGION=${{ matrix.region }}' | tr 'a-z\-' 'A-Z_' >> "$GITHUB_OUTPUT"
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets[format('IAM_ROLE_{0}', steps.transform.outputs.CONVERTED_REGION)] }}
           aws-region: ${{ matrix.region}}

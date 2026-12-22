@@ -1,5 +1,6 @@
 # ruff: noqa
 import copy
+import dataclasses
 import datetime
 import json
 import time as t
@@ -316,6 +317,41 @@ def test_redis_orphan_record_lock(orphan_record, valid_record):
         layer._get_record(valid_record.idempotency_key).in_progress_expiry_timestamp
         == orphan_record.in_progress_expiry_timestamp
     )
+
+
+def test_redis_orphan_recovery_does_not_overwrite_completed_record(orphan_record, valid_record):
+    # Given a caller that read the orphan and stalls before taking the lock,
+    # while another caller recovers it, completes, and its lock expires
+    client = MockRedis(host="localhost", port="63005")
+    layer_b = CachePersistenceLayer(client=client)
+    layer_b._put_in_progress_record(orphan_record)
+
+    completed_record = DataRecord(
+        idempotency_key="test_orphan_key",
+        status=STATUS_CONSTANTS["COMPLETED"],
+        expiry_timestamp=int(datetime.datetime.now().timestamp()) + 3600,
+        response_data='{"result": "from B"}',
+    )
+
+    class StalledLayer(CachePersistenceLayer):
+        def _acquire_lock(self, name):
+            # While this caller was stalled, B recovered the orphan and
+            # completed it; B's lock has since expired.
+            layer_b._put_in_progress_record(valid_record)
+            layer_b._update_record(completed_record)
+            client.delete(f"{name}:lock")
+            return super()._acquire_lock(name)
+
+    layer_a = StalledLayer(client=client)
+
+    # When the stalled caller resumes and takes the lock
+    # Then it must not overwrite B's completed record
+    with pytest.raises(IdempotencyItemAlreadyExistsError):
+        layer_a._put_in_progress_record(valid_record)
+
+    stored_record = layer_b._get_record("test_orphan_key")
+    assert stored_record.status == STATUS_CONSTANTS["COMPLETED"]
+    assert stored_record.response_data == '{"result": "from B"}'
 
 
 @mock.patch("aws_lambda_powertools.utilities.idempotency.persistence.redis.redis", MockRedis())
@@ -1090,3 +1126,57 @@ def test_redis_inconsistent_state_retries_and_executes_function():
     assert execution_count == 1
     assert set_calls >= 2
     assert get_calls >= 1
+
+
+def test_idempotent_function_stores_response_with_mixed_key_types(lambda_context):
+    # GIVEN a function whose response mixes int and str keys
+    layer = RedisCachePersistenceLayer(client=MockRedis(host="localhost", port="63005"))
+    executions = []
+
+    @idempotent_function(data_keyword_argument="order", persistence_store=layer, config=IdempotencyConfig())
+    def charge(order):
+        executions.append(order)
+        return {200: "ok", "default": "x"}
+
+    # WHEN it is called twice with the same payload
+    charge(order={"order_id": 1})
+    second = charge(order={"order_id": 1})
+
+    # THEN the function runs once and the second call returns the stored result
+    assert len(executions) == 1
+    assert second == {"200": "ok", "default": "x"}
+
+
+@dataclasses.dataclass
+class ChargeResult:
+    details: dict
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {200: "charged", "200": "refunded"},
+        {"outer": {None: "a", "null": "b"}},
+        {"items": [{True: "a", "true": "b"}]},
+        ChargeResult(details={200: "a", "200": "b"}),
+    ],
+    ids=["int-vs-str", "nested", "inside-list", "dataclass"],
+)
+def test_idempotent_function_does_not_store_response_with_colliding_keys(lambda_context, response):
+    # GIVEN a response where two keys of one mapping become the same JSON key
+    client = MockRedis(host="localhost", port="63005")
+    layer = RedisCachePersistenceLayer(client=client)
+    executions = []
+
+    @idempotent_function(data_keyword_argument="order", persistence_store=layer, config=IdempotencyConfig())
+    def charge(order):
+        executions.append(order)
+        return response
+
+    # WHEN the function is called
+    # THEN the response is rejected instead of being stored with an entry missing
+    with pytest.raises(IdempotencyPersistenceLayerError):
+        charge(order={"order_id": 1})
+
+    # AND the in progress record is cleared so a retry can run the function again
+    assert not client.cache

@@ -666,6 +666,29 @@ def test_validate_time_condition_between_time_range_invalid_timezone():
         ConditionsValidator.validate_condition_value(condition=condition, rule_name=rule_name)
 
 
+def test_validate_time_condition_between_time_range_non_string_timezone():
+    # GIVEN a configuration with a SCHEDULE_BETWEEN_TIME_RANGE action, key CURRENT_TIME and
+    # a TIMEZONE that is not a string
+    condition = {
+        CONDITION_ACTION: RuleAction.SCHEDULE_BETWEEN_TIME_RANGE.value,
+        CONDITION_VALUE: {
+            TimeValues.START.value: "10:11",
+            TimeValues.END.value: "10:59",
+            TimeValues.TIMEZONE.value: 5,
+        },
+        CONDITION_KEY: TimeKeys.CURRENT_TIME.value,
+    }
+    rule_name = "dummy"
+    match_str = f"'TIMEZONE' must be a string, rule={rule_name}"
+    # WHEN calling validate_condition
+    # THEN raise SchemaValidationError naming the rule, not the builtin str
+    with pytest.raises(
+        SchemaValidationError,
+        match=match_str,
+    ):
+        ConditionsValidator.validate_condition_value(condition=condition, rule_name=rule_name)
+
+
 def test_validate_time_condition_between_time_range_valid_timezone():
     # GIVEN a configuration with a SCHEDULE_BETWEEN_TIME_RANGE action, key CURRENT_TIME and
     # valid timezone
@@ -939,6 +962,25 @@ def test_validate_time_condition_between_days_range_invalid_timezone():
     match_str = f"'TIMEZONE' value must represent a valid IANA timezone, rule={rule_name}"
     # WHEN calling validate_condition
     # THEN raise SchemaValidationError
+    with pytest.raises(
+        SchemaValidationError,
+        match=match_str,
+    ):
+        ConditionsValidator.validate_condition_value(condition=condition, rule_name=rule_name)
+
+
+def test_validate_time_condition_between_days_range_non_string_timezone():
+    # GIVEN a configuration with a SCHEDULE_BETWEEN_DAYS_OF_WEEK action
+    # key CURRENT_DAY_OF_WEEK and a TIMEZONE that is not a string
+    condition = {
+        CONDITION_ACTION: RuleAction.SCHEDULE_BETWEEN_DAYS_OF_WEEK.value,
+        CONDITION_VALUE: {TimeValues.DAYS.value: [TimeValues.SUNDAY.value], TimeValues.TIMEZONE.value: 5},
+        CONDITION_KEY: TimeKeys.CURRENT_DAY_OF_WEEK.value,
+    }
+    rule_name = "dummy"
+    match_str = f"'TIMEZONE' must be a string, rule={rule_name}"
+    # WHEN calling validate_condition
+    # THEN raise SchemaValidationError naming the rule, not the builtin str
     with pytest.raises(
         SchemaValidationError,
         match=match_str,
