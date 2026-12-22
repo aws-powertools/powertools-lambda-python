@@ -286,10 +286,11 @@ Visit the [Releases page](https://github.com/aws-powertools/powertools-lambda-py
 
 Make sure the `tag` field reflects the new version you're releasing, the target branch field is set to `develop`, and `release title` matches your tag e.g., `v1.26.0`.
 
-You'll notice we group all changes based on their [labels](#labels) like `feature`, `bug`, `documentation`, etc.
-!!! question inline end "Spotted a typo?"
+Release Drafter groups changes by the Conventional Commits type in the PR title. For example, `fix` goes under bug fixes even if the PR also changes documentation. Breaking changes and PRs labeled `deprecated` take priority. The `skip-changelog` label omits a PR from the draft.
 
-    Edit the respective PR title/labels and run the [Release Drafter workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/release-drafter.yml).
+!!! question inline end "Spotted a typo or a PR in the wrong section?"
+
+    Check the PR title and any matching [labels in the configuration](https://github.com/aws-powertools/powertools-lambda-python/blob/develop/.github/release-drafter.yml). Correct the title or label and rerun the [Release Drafter workflow](https://github.com/aws-powertools/powertools-lambda-python/actions/workflows/release-drafter.yml).
 
 !!! question "All good, what's next?"
 
