@@ -1268,9 +1268,9 @@ You can enable debug mode via `debug` param, or via `POWERTOOLS_DEV` [environmen
 This will enable full tracebacks errors in the response, print request and responses, and set CORS in development mode.
 
 ???+ danger
-    This might reveal sensitive information in your logs, use it sparingly.
+    Debug mode prints every request and response in full, including headers such as `Authorization` and `Cookie`, so credentials end up in your logs.
 
-    It's best to use for local development only!
+    `debug=True` and `POWERTOOLS_DEV` are for local development only. Do not enable either in a deployed stage.
 
 ```python hl_lines="11" title="Enabling debug mode"
 --8<-- "examples/event_handler_rest/src/debug_mode.py"

@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 from aws_lambda_powertools.shared.dynamodb_deserializer import TypeDeserializer
+from aws_lambda_powertools.utilities.parser.models.tumbling_window import TumblingWindowEventModel
 
 _DESERIALIZER = TypeDeserializer()
 
@@ -87,7 +88,7 @@ class DynamoDBStreamRecordModel(BaseModel):
     )
 
 
-class DynamoDBStreamModel(BaseModel):
+class DynamoDBStreamModel(TumblingWindowEventModel):
     Records: list[DynamoDBStreamRecordModel] = Field(
         description="A list of records that contain the details of the DynamoDB stream events.",
         examples=[

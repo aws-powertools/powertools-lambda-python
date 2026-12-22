@@ -477,11 +477,10 @@ def _request_body_to_args(
 
         value = _normalize_field_value(value=value, field_info=field.field_info, unwrap_lists=is_form_body)
 
-        # UploadFile objects bypass Pydantic validation — they're already constructed
-        if isinstance(value, UploadFile):
-            values[field.name] = value
-        else:
-            values[field.name] = _validate_field(field=field, value=value, loc=loc, existing_errors=errors)
+        # A file part is validated like any other value: the declared type decides whether it is accepted,
+        # so a part sent with a filename to a str or int field is rejected instead of reaching the handler.
+        # Pydantic also applies File(min_length=..., max_length=...) to the file content through UploadFile.__len__.
+        values[field.name] = _validate_field(field=field, value=value, loc=loc, existing_errors=errors)
 
     return values, errors
 
@@ -557,8 +556,8 @@ def _is_or_contains_sequence(annotation: Any) -> bool:
 
 def _normalize_field_value(value: Any, field_info: FieldInfo, unwrap_lists: bool = True) -> Any:
     """Normalize field value, converting lists to single values for non-sequence fields."""
-    # When annotation is bytes but value is UploadFile, extract raw content
-    if isinstance(value, UploadFile) and field_info.annotation is bytes:
+    # When the field is declared as bytes (or bytes | None) but the part came as a file, hand over the raw content
+    if isinstance(value, UploadFile) and _is_or_contains_bytes(field_info.annotation):
         return value.content
 
     if _is_or_contains_sequence(field_info.annotation):
@@ -567,6 +566,13 @@ def _normalize_field_value(value: Any, field_info: FieldInfo, unwrap_lists: bool
         return value[0]
 
     return value
+
+
+def _is_or_contains_bytes(annotation: Any) -> bool:
+    """Whether the annotation is bytes or a union that includes bytes, like bytes | None."""
+    if annotation is bytes:
+        return True
+    return any(arg is bytes for arg in get_args(annotation))
 
 
 def _validate_field(
