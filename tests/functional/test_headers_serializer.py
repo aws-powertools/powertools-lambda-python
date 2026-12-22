@@ -163,3 +163,9 @@ def test_single_value_headers_serializer_with_null_values():
     serializer = SingleValueHeadersSerializer()
     payload = serializer.serialize(headers={"Foo": None}, cookies=[])
     assert payload["headers"] == {}
+
+
+def test_single_value_headers_serializer_with_empty_list():
+    serializer = SingleValueHeadersSerializer()
+    payload = serializer.serialize(headers={"Vary": [], "Content-Type": "text/plain"}, cookies=[])
+    assert payload["headers"] == {"Content-Type": "text/plain"}

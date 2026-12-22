@@ -1,5 +1,6 @@
 # ruff: noqa
 import copy
+import dataclasses
 import datetime
 import json
 import time as t
@@ -1090,3 +1091,57 @@ def test_redis_inconsistent_state_retries_and_executes_function():
     assert execution_count == 1
     assert set_calls >= 2
     assert get_calls >= 1
+
+
+def test_idempotent_function_stores_response_with_mixed_key_types(lambda_context):
+    # GIVEN a function whose response mixes int and str keys
+    layer = RedisCachePersistenceLayer(client=MockRedis(host="localhost", port="63005"))
+    executions = []
+
+    @idempotent_function(data_keyword_argument="order", persistence_store=layer, config=IdempotencyConfig())
+    def charge(order):
+        executions.append(order)
+        return {200: "ok", "default": "x"}
+
+    # WHEN it is called twice with the same payload
+    charge(order={"order_id": 1})
+    second = charge(order={"order_id": 1})
+
+    # THEN the function runs once and the second call returns the stored result
+    assert len(executions) == 1
+    assert second == {"200": "ok", "default": "x"}
+
+
+@dataclasses.dataclass
+class ChargeResult:
+    details: dict
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {200: "charged", "200": "refunded"},
+        {"outer": {None: "a", "null": "b"}},
+        {"items": [{True: "a", "true": "b"}]},
+        ChargeResult(details={200: "a", "200": "b"}),
+    ],
+    ids=["int-vs-str", "nested", "inside-list", "dataclass"],
+)
+def test_idempotent_function_does_not_store_response_with_colliding_keys(lambda_context, response):
+    # GIVEN a response where two keys of one mapping become the same JSON key
+    client = MockRedis(host="localhost", port="63005")
+    layer = RedisCachePersistenceLayer(client=client)
+    executions = []
+
+    @idempotent_function(data_keyword_argument="order", persistence_store=layer, config=IdempotencyConfig())
+    def charge(order):
+        executions.append(order)
+        return response
+
+    # WHEN the function is called
+    # THEN the response is rejected instead of being stored with an entry missing
+    with pytest.raises(IdempotencyPersistenceLayerError):
+        charge(order={"order_id": 1})
+
+    # AND the in progress record is cleared so a retry can run the function again
+    assert not client.cache

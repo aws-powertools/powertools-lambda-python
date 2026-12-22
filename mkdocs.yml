@@ -331,9 +331,9 @@ extra:
     provider: mike
     default: latest
   social:
-    - icon: fontawesome/brands/discord
-      link: https://discord.gg/B8zZKbbyET
-      name: Discord Server for Powertools for AWS
+    - icon: fontawesome/brands/github
+      link: https://github.com/aws-powertools/powertools-lambda-python/discussions
+      name: GitHub Discussions for Powertools for AWS
     - icon: material/web
       link: https://powertools.aws.dev/
       name: Official website for Powertools for AWS

@@ -826,3 +826,24 @@ def test_logger_buffer_logs_immediately_without_trace_id(stdout, service_name, m
     logger.flush_buffer()
 
     assert len(capture_multiple_logging_statements_output(stdout)) == 1
+
+
+def test_logger_buffer_keeps_stack_info_on_flush(stdout, service_name, monkeypatch):
+    monkeypatch.setenv(constants.XRAY_TRACE_ID_ENV, "1-67c39786-5908a82a246fb67f3089263f")
+
+    # GIVEN A logger configured with a buffer
+    logger_buffer_config = LoggerBufferConfig(max_bytes=10240, buffer_at_verbosity="DEBUG")
+    logger = Logger(level="DEBUG", service=service_name, stream=stdout, buffer_config=logger_buffer_config)
+
+    # WHEN a buffered debug line asks for stack_info and the buffer is flushed
+    def charge():
+        logger.debug("charging", stack_info=True)
+
+    charge()
+    logger.flush_buffer()
+
+    # THEN the flushed line includes the call stack
+    log = capture_multiple_logging_statements_output(stdout)
+    assert log[0]["message"] == "charging"
+    assert log[0]["stack_info"].startswith("Stack (most recent call last):")
+    assert "in charge" in log[0]["stack_info"]

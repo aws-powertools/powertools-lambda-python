@@ -4,7 +4,8 @@ from enum import Enum
 from uuid import UUID
 
 import pytest
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
+from pydantic.alias_generators import to_camel
 from pytest_mock import MockerFixture
 
 from aws_lambda_powertools.utilities.idempotency import (
@@ -302,6 +303,42 @@ def test_pydantic_serializer_round_trips_non_json_types(payment_receipt: Payment
 
     # THEN reading it back returns the same model
     assert serializer.from_dict(json.loads(stored)) == payment_receipt
+
+
+class AliasedOrder(BaseModel):
+    order_id: str = Field(alias="orderId")
+
+
+class CamelOrder(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel)
+
+    order_id: str
+    customer_name: str
+
+
+class PopulateByNameOrder(BaseModel):
+    model_config = ConfigDict(populate_by_name=True)
+
+    order_id: str = Field(alias="orderId")
+
+
+@pytest.mark.parametrize(
+    "model, order",
+    [
+        (AliasedOrder, AliasedOrder(orderId="abc")),
+        (CamelOrder, CamelOrder(orderId="abc", customerName="ada")),
+        (PopulateByNameOrder, PopulateByNameOrder(orderId="abc")),
+    ],
+)
+def test_pydantic_serializer_round_trips_field_aliases(model, order):
+    # GIVEN a serializer for a model with field aliases
+    serializer = PydanticSerializer(model=model)
+
+    # WHEN the model is stored as JSON, the same way the persistence layer saves a result
+    stored = json_serialize(serializer.to_dict(order))
+
+    # THEN reading it back returns the same model
+    assert serializer.from_dict(json.loads(stored)) == order
 
 
 @pytest.mark.parametrize("output_serializer_type", ["explicit", "deduced"])
