@@ -19,6 +19,27 @@ def test_appsync_event_model_parses_successfully():
     assert parsed_event.info.parentTypeName == "Merchant"
 
 
+@pytest.mark.parametrize(
+    "previous_result",
+    [
+        {"id": "1"},
+        [{"id": "1"}, {"id": "2"}],
+        "value",
+        None,
+    ],
+)
+def test_appsync_event_model_parses_previous_result(previous_result):
+    """
+    Validate that the result of the previous pipeline function is parsed whatever JSON value it is.
+    """
+    event = load_event("appSyncDirectResolver.json")
+    event["prev"] = {"result": previous_result}
+
+    parsed_event = parse(event=event, model=AppSyncResolverEventModel)
+
+    assert parsed_event.prev.result == previous_result
+
+
 def test_appsync_event_model_invalid_payload_raises():
     """
     Validate that parsing an invalid AppSync resolver event payload raises a ValidationError.
