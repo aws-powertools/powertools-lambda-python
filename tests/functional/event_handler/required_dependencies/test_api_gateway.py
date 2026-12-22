@@ -1766,6 +1766,24 @@ def test_api_gateway_app_router_with_prefix():
     assert result["multiValueHeaders"]["Content-Type"] == [content_types.APPLICATION_JSON]
 
 
+def test_api_gateway_app_router_with_prefix_trailing_slash():
+    # GIVEN a Router with a route starting with "/"
+    # AND a prefix ending with "/"
+    app = ApiGatewayResolver()
+    router = Router()
+
+    @router.get(rule="/path")
+    def foo():
+        return {}
+
+    app.include_router(router, prefix="/my/")
+    # WHEN calling the event handler for "/my/path"
+    result = app(LOAD_GW_EVENT, {})
+
+    # THEN the route matches instead of being registered as "/my//path"
+    assert result["statusCode"] == 200
+
+
 def test_api_gateway_app_router_with_prefix_equals_path():
     # GIVEN a Router with registered routes
     # AND a prefix is defined during the registration
