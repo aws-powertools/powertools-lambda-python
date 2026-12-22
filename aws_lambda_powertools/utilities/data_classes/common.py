@@ -343,8 +343,11 @@ class BaseProxyEvent(DictWrapper):
         List[str], optional
             List of query string values
         """
+        # Only REST API and multi-value ALB events have `multiValueQueryStringParameters`; the other
+        # sources (HTTP API, Function URL, VPC Lattice, single-value ALB) encode repeated values their own way
         return get_multi_value_query_string_values(
-            multi_value_query_string_parameters=self.multi_value_query_string_parameters,
+            multi_value_query_string_parameters=self.multi_value_query_string_parameters
+            or self.resolved_query_string_parameters,
             name=name,
             default_values=default_values,
         )
