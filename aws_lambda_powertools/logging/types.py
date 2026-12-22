@@ -19,7 +19,7 @@ class PowertoolsLogRecord(TypedDict):
     # Fields from logger.inject_lambda_context
     cold_start: NotRequired[bool]
     function_name: NotRequired[str]
-    function_memory_size: NotRequired[int]
+    function_memory_size: NotRequired[str]
     function_arn: NotRequired[str]
     function_request_id: NotRequired[str]
     # From logger.inject_lambda_context if AWS X-Ray is enabled
