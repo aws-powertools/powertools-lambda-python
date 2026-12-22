@@ -3202,7 +3202,12 @@ class ApiGatewayResolver(BaseRouter):
 
             if prefix:
                 rule = route[0]
-                rule = prefix if rule == "/" else f"{prefix}{rule}"
+                if rule == "/":
+                    rule = prefix
+                elif rule.startswith("/"):
+                    rule = f"{prefix.rstrip('/')}{rule}"
+                else:
+                    rule = f"{prefix}{rule}"
                 new_route = (rule, *route[1:])
 
             # Middlewares are stored by route separately - must grab them to include

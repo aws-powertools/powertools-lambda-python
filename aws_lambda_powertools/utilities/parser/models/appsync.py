@@ -164,7 +164,7 @@ class AppSyncInfoModel(BaseModel):
 
 
 class AppSyncPrevModel(BaseModel):
-    result: dict[str, Any] = Field(
+    result: Any = Field(
         description=(
             "The result of whatever previous operation was executed in a pipeline resolver. "
             "Contains the output from the previous function or Before mapping template."
@@ -172,6 +172,8 @@ class AppSyncPrevModel(BaseModel):
         examples=[
             {"userId": "123", "posts": [{"id": "1", "title": "Hello World"}]},
             {"data": {"field1": "value1", "field2": "value2"}},
+            [{"id": "1", "title": "Hello World"}],
+            "value",
         ],
     )
 
