@@ -64,7 +64,7 @@ By default, we will use `APIGatewayRestResolver` throughout the documentation. Y
 | **[`ALBResolver`](#application-load-balancer)**         | Amazon Application Load Balancer (ALB) |
 | **[`LambdaFunctionUrlResolver`](#lambda-function-url)** | AWS Lambda Function URL                |
 | **[`VPCLatticeResolver`](#vpc-lattice)**                | Amazon VPC Lattice                     |
-| **[`HttpResolverLocal`](#http-resolver-asgi)**         | ASGI-compatible resolver               |
+| **[`HttpResolver`](#http-resolver-asgi)**              | ASGI-compatible resolver, also for [Lambda Web Functions](../../lambda-features/web-functions.md) |
 <!-- markdownlint-enable MD051 -->
 
 #### Response auto-serialization

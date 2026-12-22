@@ -56,6 +56,7 @@ nav:
           - lambda-features/index.md
           - lambda-features/managed-instances.md
           - lambda-features/durable-functions.md
+          - lambda-features/web-functions.md
       - Build recipes:
           - build_recipes/index.md
           - Getting started: build_recipes/getting-started.md
