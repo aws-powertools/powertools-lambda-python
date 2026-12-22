@@ -5,15 +5,90 @@
 # Unreleased
 
 
-<a name="v3.41.0"></a>
-## [v3.41.0] - 2026-11-18
-## Features
+<a name="v3.42.1"></a>
+## [v3.42.1] - 2026-12-16
+## Documentation
 
-* **auth:** add SigV4 and SigV4a request signing ([#8820](https://github.com/aws-powertools/powertools-lambda-python/issues/8820))
+* **maintainers:** wrap the E2E paragraphs that exceed the markdownlint line length ([#9025](https://github.com/aws-powertools/powertools-lambda-python/issues/9025))
 
 ## Maintenance
 
 * version bump
+
+
+<a name="v3.42.0"></a>
+## [v3.42.0] - 2026-12-13
+## Bug Fixes
+
+* **e2e:** use the canonical America/New_York zone name in the Logger timezone tests ([#8987](https://github.com/aws-powertools/powertools-lambda-python/issues/8987))
+* **event_handler:** clear Bedrock Agent function context when a tool raises ([#8874](https://github.com/aws-powertools/powertools-lambda-python/issues/8874))
+* **event_handler:** run consecutive sync middlewares on one thread in the async chain ([#8907](https://github.com/aws-powertools/powertools-lambda-python/issues/8907))
+* **event_handler:** send cookie Expires in GMT with English day and month names ([#8876](https://github.com/aws-powertools/powertools-lambda-python/issues/8876))
+* **event_handler:** fill request context from ASGI scope in HttpResolverLocal ([#8841](https://github.com/aws-powertools/powertools-lambda-python/issues/8841))
+* **logger:** exclude asyncio task name from log lines ([#8840](https://github.com/aws-powertools/powertools-lambda-python/issues/8840))
+* **logger:** preserve caller location, exc_info and creation timestam… ([#8837](https://github.com/aws-powertools/powertools-lambda-python/issues/8837))
+* **logger:** keep caller exclude set and honour NOTSET in copy_config_to_registered_loggers ([#8834](https://github.com/aws-powertools/powertools-lambda-python/issues/8834))
+* **logger:** route log, warn, and fatal through buffer dispatch ([#8871](https://github.com/aws-powertools/powertools-lambda-python/issues/8871))
+* **logger:** emit buffered logs when trace ID is unavailable ([#8865](https://github.com/aws-powertools/powertools-lambda-python/issues/8865))
+* **logger:** child Logger without a level follows its parent level again ([#8842](https://github.com/aws-powertools/powertools-lambda-python/issues/8842))
+* **logger:** handle case-insensitive and integer log levels ([#8836](https://github.com/aws-powertools/powertools-lambda-python/issues/8836))
+* **logger:** match suppressed loggers by hierarchy ([#8835](https://github.com/aws-powertools/powertools-lambda-python/issues/8835))
+* **logger:** keep string messages that are valid JSON scalars as strings ([#8838](https://github.com/aws-powertools/powertools-lambda-python/issues/8838))
+* **logger:** count buffer max_bytes in UTF-8 bytes ([#8833](https://github.com/aws-powertools/powertools-lambda-python/issues/8833))
+* **parameters:** ignore malformed POWERTOOLS_PARAMETERS_SSM_DECRYPT instead of crashing ([#8839](https://github.com/aws-powertools/powertools-lambda-python/issues/8839))
+* **parser:** keep lifecycle and replication event data in S3RecordModel ([#8819](https://github.com/aws-powertools/powertools-lambda-python/issues/8819))
+
+## Maintenance
+
+* version bump
+* prepare Python 3.15 runtime support ([#8544](https://github.com/aws-powertools/powertools-lambda-python/issues/8544))
+* **deps:** allow cryptography 51 ([#8953](https://github.com/aws-powertools/powertools-lambda-python/issues/8953))
+* **deps:** bump zensical from 0.1.4 to 0.1.5 in /docs in the docs-dependencies group across 1 directory ([#8927](https://github.com/aws-powertools/powertools-lambda-python/issues/8927))
+* **deps:** bump github-actions, docs image, zensical, pydantic, aws-cdk-lib, httpx and sentry-sdk ([#8967](https://github.com/aws-powertools/powertools-lambda-python/issues/8967))
+* **deps:** bump github-actions, zensical, aws-cdk, sentry-sdk, awscrt, cfn-lint, types-python-dateutil and ruff ([#8906](https://github.com/aws-powertools/powertools-lambda-python/issues/8906))
+* **deps:** bump ruff, pytest-asyncio, aws-xray-sdk, datadog-lambda, aws-cdk, boto3 stubs, zensical and mkdocstrings ([#8875](https://github.com/aws-powertools/powertools-lambda-python/issues/8875))
+* **deps-dev:** bump types-python-dateutil from 2.9.0.20261116 to 2.9.0.20261122 ([#8894](https://github.com/aws-powertools/powertools-lambda-python/issues/8894))
+* **deps-dev:** bump sentry-sdk from 3.0.1 to 3.0.2 ([#8930](https://github.com/aws-powertools/powertools-lambda-python/issues/8930))
+
+
+<a name="v3.41.0"></a>
+## [v3.41.0] - 2026-11-18
+## Bug Fixes
+
+* **data_classes:** resolve correct SQS queue URL for China and other AWS partitions ([#8799](https://github.com/aws-powertools/powertools-lambda-python/issues/8799)) ([#8814](https://github.com/aws-powertools/powertools-lambda-python/issues/8814))
+* **event_handler:** emit the Path alias in the OpenAPI schema when it matches the route template ([#8812](https://github.com/aws-powertools/powertools-lambda-python/issues/8812))
+* **idempotency:** use the record key for DynamoDB composite items ([#8739](https://github.com/aws-powertools/powertools-lambda-python/issues/8739))
+* **idempotency:** compute the Redis orphan lock timeout from the configured expiry ([#8779](https://github.com/aws-powertools/powertools-lambda-python/issues/8779))
+* **idempotency:** treat empty or unparsable POWERTOOLS_IDEMPOTENCY_DISABLED as not disabled ([#8734](https://github.com/aws-powertools/powertools-lambda-python/issues/8734))
+* **idempotency:** resolve postponed return annotations for serializer classes ([#8738](https://github.com/aws-powertools/powertools-lambda-python/issues/8738))
+* **idempotency:** retry Redis inconsistent state errors ([#8736](https://github.com/aws-powertools/powertools-lambda-python/issues/8736))
+* **idempotency:** warn when a persistence layer is reused with a different config ([#8664](https://github.com/aws-powertools/powertools-lambda-python/issues/8664))
+* **idempotency:** clear the in progress record when the response can't be serialized ([#8740](https://github.com/aws-powertools/powertools-lambda-python/issues/8740))
+* **idempotency:** add deterministic support for set, frozenset, and bytes types ([#8741](https://github.com/aws-powertools/powertools-lambda-python/issues/8741))
+* **logger:** copy thread-local keys in thread_safe_remove_keys ([#8772](https://github.com/aws-powertools/powertools-lambda-python/issues/8772))
+* **logger:** empty or unparsable POWERTOOLS_DEV no longer crashes Logger ([#8783](https://github.com/aws-powertools/powertools-lambda-python/issues/8783))
+* **metrics:** skip non-finite metric values with a warning ([#8797](https://github.com/aws-powertools/powertools-lambda-python/issues/8797))
+* **metrics:** respect POWERTOOLS_METRICS_DISABLED in every emission path ([#8668](https://github.com/aws-powertools/powertools-lambda-python/issues/8668))
+* **parameters:** ignore malformed POWERTOOLS_PARAMETERS_MAX_AGE instead of crashing ([#8757](https://github.com/aws-powertools/powertools-lambda-python/issues/8757))
+* **parser:** accept SES events without common headers or invocation type ([#8768](https://github.com/aws-powertools/powertools-lambda-python/issues/8768))
+* **parser:** keep Lambda authorizer context in APIGatewayProxyEventModel ([#8813](https://github.com/aws-powertools/powertools-lambda-python/issues/8813))
+* **parser:** accept real Cognito trigger events ([#8762](https://github.com/aws-powertools/powertools-lambda-python/issues/8762))
+
+## Documentation
+
+* **idempotency:** fix local_cache_max_items default in IdempotencyConfig docstring ([#8731](https://github.com/aws-powertools/powertools-lambda-python/issues/8731))
+
+## Features
+
+* **auth:** add SigV4 and SigV4a request signing ([#8820](https://github.com/aws-powertools/powertools-lambda-python/issues/8820))
+* **auth:** graduate the Auth utility from auth_alpha to auth ([#8818](https://github.com/aws-powertools/powertools-lambda-python/issues/8818))
+
+## Maintenance
+
+* version bump
+* **ci:** regenerate the agent skill references in the release instead of after every docs merge ([#8811](https://github.com/aws-powertools/powertools-lambda-python/issues/8811))
+* **deps:** bump opentelemetry-api from 1.45.1 to 1.45.2 ([#8804](https://github.com/aws-powertools/powertools-lambda-python/issues/8804))
+* **docs:** regenerate the agent skill references after merge instead of in every PR ([#8807](https://github.com/aws-powertools/powertools-lambda-python/issues/8807))
 
 
 <a name="v3.40.0"></a>
@@ -8106,7 +8181,9 @@
 * Merge pull request [#5](https://github.com/aws-powertools/powertools-lambda-python/issues/5) from jfuss/feat/python38
 
 
-[Unreleased]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.41.0...HEAD
+[Unreleased]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.42.1...HEAD
+[v3.42.1]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.42.0...v3.42.1
+[v3.42.0]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.41.0...v3.42.0
 [v3.41.0]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.40.0...v3.41.0
 [v3.40.0]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.39.0...v3.40.0
 [v3.39.0]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.38.0...v3.39.0
