@@ -181,3 +181,16 @@ def test_authorizer_response_allow_route_with_underscore(builder: APIGatewayAuth
             ],
         },
     }
+
+
+@pytest.mark.parametrize("partition", ["aws", "aws-cn", "aws-us-gov"])
+def test_authorizer_response_from_route_arn_keeps_partition(partition):
+    # GIVEN a route ARN from a non-commercial partition
+    arn = f"arn:{partition}:execute-api:cn-north-1:123456789012:api123/prod/$connect"
+
+    # WHEN the response is built with from_route_arn
+    builder = APIGatewayAuthorizerResponseWebSocket.from_route_arn(arn, principal_id="foo")
+    builder.allow_route(resource="$connect")
+
+    # THEN the policy resource is the ARN API Gateway sent, partition included
+    assert builder.asdict()["policyDocument"]["Statement"][0]["Resource"] == [arn]
