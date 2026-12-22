@@ -141,7 +141,7 @@ When `POWERTOOLS_DEV` is set to `true`, it enables development-friendly settings
 
     Connect, ask questions, and share what features you use.
 
-    [:octicons-arrow-right-24: Discord invite](https://discord.gg/B8zZKbbyET){target="_blank"}
+    [:octicons-arrow-right-24: GitHub Discussions](https://github.com/aws-powertools/powertools-lambda-python/discussions){target="_blank"}
 
 </div>
 

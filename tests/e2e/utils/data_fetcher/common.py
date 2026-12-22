@@ -75,7 +75,8 @@ def get_lambda_response(
 @retry(RequestException, delay=2, jitter=1.5, tries=5)
 def get_http_response(request: Request) -> Response:
     session = requests.Session()
-    result = session.send(request.prepare())
+    # Without a timeout a dropped connection hangs for minutes per attempt; the retry above is the recovery path.
+    result = session.send(request.prepare(), timeout=(10, 30))
     result.raise_for_status()
     return result
 

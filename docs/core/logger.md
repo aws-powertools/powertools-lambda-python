@@ -69,7 +69,7 @@ When used, this will include the following keys:
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | **cold_start**: `bool`          | `false`                                                                                              |
 | **function_name** `str`         | `example-powertools-HelloWorldFunction-1P1Z6B39FLU73`                                                |
-| **function_memory_size**: `int` | `128`                                                                                                |
+| **function_memory_size**: `str` | `128`                                                                                                |
 | **function_arn**: `str`         | `arn:aws:lambda:eu-west-1:012345678910:function:example-powertools-HelloWorldFunction-1P1Z6B39FLU73` |
 | **function_request_id**: `str`  | `899856cb-83d1-40d7-8611-9e78f15f32f4`                                                               |
 
@@ -495,6 +495,22 @@ By default, the Logger will automatically include the full stack trace in JSON f
 
     ```json hl_lines="9-27"
     --8<-- "examples/logger/src/logging_stacktrace_output.json"
+    ```
+
+#### Logging the call stack
+
+To see how your code reached a log line without raising an exception, pass `stack_info=True`, as in the standard `logging` library. Logger adds the call stack as a string under the `stack_info` key. The key is only present when you ask for it.
+
+=== "logging_stack_info.py"
+
+    ```python hl_lines="8"
+    --8<-- "examples/logger/src/logging_stack_info.py"
+    ```
+
+=== "logging_stack_info_output.json"
+
+    ```json hl_lines="8"
+    --8<-- "examples/logger/src/logging_stack_info_output.json"
     ```
 
 #### Adding exception notes

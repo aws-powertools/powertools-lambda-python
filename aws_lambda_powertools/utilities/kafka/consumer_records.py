@@ -66,7 +66,11 @@ class ConsumerRecordRecords(KafkaEventRecordBase):
 
     @cached_property
     def value(self) -> Any:
-        value = self["value"]
+        value = self.get("value")
+
+        # Return None for a tombstone record, which Lambda delivers without a value or with a null one
+        if value is None:
+            return None
 
         # Determine schema type and schema string
         schema_type = None
@@ -98,9 +102,9 @@ class ConsumerRecordRecords(KafkaEventRecordBase):
         return deserialized_value
 
     @property
-    def original_value(self) -> str:
-        """The original (base64 encoded) Kafka record value."""
-        return self["value"]
+    def original_value(self) -> str | None:
+        """The original (base64 encoded) Kafka record value, or None for a tombstone record."""
+        return self.get("value")
 
     @property
     def original_key(self) -> str | None:
