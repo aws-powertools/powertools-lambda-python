@@ -515,6 +515,62 @@ def test_sqs_fifo_batch_processor_model_with_validation_error_after_failure(
     }
 
 
+@pytest.mark.parametrize("skip_group_on_error", [False, True])
+def test_sqs_fifo_async_batch_processor_model_with_validation_error_after_failure(
+    skip_group_on_error: bool,
+    async_record_handler_model: Callable,
+    sqs_event_fifo_factory,
+    order_event_factory,
+):
+    # GIVEN a malformed record that is short-circuited because a previous record of its group failed
+    first_record = sqs_event_fifo_factory(order_event_factory({"type": "success"}), "2")
+    failed_record = sqs_event_fifo_factory(order_event_factory({"type": "fail"}), "1")
+    malformed_record = sqs_event_fifo_factory(json.dumps({"poison": "pill"}), "1")
+    fourth_record = sqs_event_fifo_factory(order_event_factory({"type": "success"}), "2")
+    records = [first_record, failed_record, malformed_record, fourth_record]
+
+    # WHEN
+    processor = SqsFifoPartialProcessor(model=OrderSqs, skip_group_on_error=skip_group_on_error)
+    with processor(records, async_record_handler_model) as batch:
+        batch.async_process()
+
+    # THEN the malformed record is reported instead of failing the whole batch
+    expected_failures = [failed_record, malformed_record]
+    if not skip_group_on_error:
+        expected_failures.append(fourth_record)
+    assert batch.response() == {
+        "batchItemFailures": [{"itemIdentifier": record["messageId"]} for record in expected_failures],
+    }
+
+
+@pytest.mark.parametrize("skip_group_on_error", [False, True])
+def test_sqs_fifo_async_batch_processor_model_with_validation_error(
+    skip_group_on_error: bool,
+    async_record_handler_model: Callable,
+    sqs_event_fifo_factory,
+    order_event_factory,
+):
+    # GIVEN a malformed record that fails validation before reaching the handler
+    first_record = sqs_event_fifo_factory(order_event_factory({"type": "success"}), "2")
+    malformed_record = sqs_event_fifo_factory(json.dumps({"poison": "pill"}), "1")
+    second_record = sqs_event_fifo_factory(order_event_factory({"type": "success"}), "1")
+    third_record = sqs_event_fifo_factory(order_event_factory({"type": "success"}), "2")
+    records = [first_record, malformed_record, second_record, third_record]
+
+    # WHEN
+    processor = SqsFifoPartialProcessor(model=OrderSqs, skip_group_on_error=skip_group_on_error)
+    with processor(records, async_record_handler_model) as batch:
+        batch.async_process()
+
+    # THEN the malformed record is reported and the records that follow it are treated as failed
+    expected_failures = [malformed_record, second_record]
+    if not skip_group_on_error:
+        expected_failures.append(third_record)
+    assert batch.response() == {
+        "batchItemFailures": [{"itemIdentifier": record["messageId"]} for record in expected_failures],
+    }
+
+
 def test_batch_processor_model_with_partial_validation_error(
     record_handler_model: Callable,
     sqs_event_factory,
