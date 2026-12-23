@@ -110,7 +110,9 @@ class BaseProvider(ABC):
 
         try:
             value = self._get(name, **sdk_options)
-        # Encapsulate all errors into a generic GetParameterError
+        except GetParameterError:
+            # Preserve the provider's exception type, cause and context.
+            raise
         except Exception as exc:
             raise GetParameterError(str(exc))
 
