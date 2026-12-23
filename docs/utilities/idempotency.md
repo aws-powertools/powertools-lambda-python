@@ -259,6 +259,8 @@ The output serializer supports any JSON serializable data, **Python Dataclasses*
 
      Fields holding `datetime`, `date`, `time`, `UUID`, `Enum` and `Decimal` values, and nested dataclasses (also inside lists and dictionaries), are saved as JSON and rebuilt from the field type annotations when the result is replayed.
 
+     Dictionary keys typed `int`, `float`, `bool` or an `Enum`, `field(init=False)` values, and a field typed as a union of dataclasses are rebuilt too. A union of `str` with a type stored as a string, such as `str | date`, can't tell the two apart on replay, so a date-like string comes back as a `date`.
+
     === "Inferring via the return type"
 
         ```python hl_lines="1 11 32 40 43 53"
