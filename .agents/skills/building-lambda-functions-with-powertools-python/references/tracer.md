@@ -162,7 +162,7 @@ def lambda_handler(event: dict, context: LambdaContext) -> str:
 
 	We do not support asynchronous Lambda handler
 
-You can trace asynchronous functions and generator functions (including context managers) using `capture_method`.
+You can trace asynchronous functions, generator functions and async generator functions (including context managers built with `contextlib.contextmanager` or `contextlib.asynccontextmanager`) using `capture_method`. For generators, the subsegment stays open until iteration ends.
 
 **capture_method_async.py**
 
