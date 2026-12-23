@@ -2553,3 +2553,102 @@ def test_api_gateway_resolver_with_custom_deserializer():
     assert result["statusCode"] == 200
     assert result["multiValueHeaders"]["Content-Type"] == [content_types.APPLICATION_JSON]
     assert result["body"] == '{"amount":"2.2999999999999998"}'
+
+
+# --- a "|" in a route or prefix must stay inside the anchors (#9071) --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path, expected_status",
+    [("/a", 200), ("/b", 200), ("/a/anything", 404), ("/b/anything", 404), ("/c", 404)],
+)
+def test_route_alternation_matches_only_the_whole_path(path: str, expected_status: int):
+    # GIVEN a route written as an alternation
+    app = APIGatewayRestResolver()
+
+    @app.get("/a|/b")
+    def a_or_b():
+        return {"ok": True}
+
+    # WHEN calling the event handler
+    result = app({"httpMethod": "GET", "path": path}, None)
+
+    # THEN only the two alternatives match, not any path that merely starts with one of them
+    assert result["statusCode"] == expected_status
+
+
+@pytest.mark.parametrize(
+    "path, expected_status",
+    [("/admin/users", 200), ("/admin/groups", 200), ("/groups", 404), ("/users", 404), ("/admin/groups/1", 404)],
+)
+def test_router_prefix_applies_to_every_alternative_of_the_rule(path: str, expected_status: int):
+    # GIVEN a router with an alternation rule included under a prefix
+    app = APIGatewayRestResolver()
+    router = Router()
+
+    @router.get("/users|/groups")
+    def users_or_groups():
+        return {"ok": True}
+
+    app.include_router(router, prefix="/admin")
+
+    # WHEN calling the event handler
+    result = app({"httpMethod": "GET", "path": path}, None)
+
+    # THEN the prefix is required for both alternatives and nothing outside it matches
+    assert result["statusCode"] == expected_status
+
+
+@pytest.mark.parametrize(
+    "path, expected_status",
+    [("/v1/secret", 200), ("/v2/secret", 200), ("/v1/anything", 404), ("/v3/secret", 404), ("/secret", 404)],
+)
+def test_router_prefix_alternation_applies_to_the_whole_rule(path: str, expected_status: int):
+    # GIVEN a router included under a prefix written as an alternation
+    app = APIGatewayRestResolver()
+    router = Router()
+
+    @router.get("/secret")
+    def secret():
+        return {"ok": True}
+
+    app.include_router(router, prefix="/v1|/v2")
+
+    # WHEN calling the event handler
+    result = app({"httpMethod": "GET", "path": path}, None)
+
+    # THEN each prefix alternative is followed by the rule, and nothing else matches
+    assert result["statusCode"] == expected_status
+
+
+def test_rest_resolver_alternation_still_ignores_trailing_slash():
+    # GIVEN a REST resolver route written as an alternation
+    app = APIGatewayRestResolver()
+
+    @app.get("/a|/b")
+    def a_or_b():
+        return {"ok": True}
+
+    # WHEN calling with a trailing slash, which the REST resolver tolerates
+    # THEN both alternatives still match
+    assert app({"httpMethod": "GET", "path": "/a/"}, None)["statusCode"] == 200
+    assert app({"httpMethod": "GET", "path": "/b/"}, None)["statusCode"] == 200
+
+
+def test_router_prefix_with_dynamic_route_is_unchanged():
+    # GIVEN a prefixed router with a dynamic route and no alternation
+    app = APIGatewayRestResolver()
+    router = Router()
+
+    @router.get("/accounts/<account_id>")
+    def account(account_id: str):
+        return {"account_id": account_id}
+
+    app.include_router(router, prefix="/v1")
+
+    # WHEN calling the event handler
+    result = app({"httpMethod": "GET", "path": "/v1/accounts/123"}, None)
+
+    # THEN the route resolves as before and the path stays a plain path
+    assert json.loads(result["body"]) == {"account_id": "123"}
+    assert app({"httpMethod": "GET", "path": "/accounts/123"}, None)["statusCode"] == 404
