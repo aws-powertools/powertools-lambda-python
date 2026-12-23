@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import logging
 import os
 import sys
 from enum import Enum
@@ -58,6 +59,26 @@ OPENAPI_MARKERS = (
     "include_router",
     "enable_validation=True",
 )
+
+
+@pytest.fixture(autouse=True)
+def _isolate_logging_state():
+    """Importing an example creates `Logger()` instances, which mark the shared stdlib logger as configured.
+
+    A later test that builds `Logger(stream=...)` for the same service would then inherit that state and never get
+    its own handler, so every logger created during a test here is removed afterwards.
+    """
+    manager = logging.Logger.manager
+    loggers_before = set(manager.loggerDict)
+    root_handlers = list(logging.root.handlers)
+    yield
+    for name in set(manager.loggerDict) - loggers_before:
+        created = manager.loggerDict[name]
+        if isinstance(created, logging.Logger):
+            for handler in list(created.handlers):
+                created.removeHandler(handler)
+        del manager.loggerDict[name]
+    logging.root.handlers[:] = root_handlers
 
 
 def _example_files() -> list[Path]:
