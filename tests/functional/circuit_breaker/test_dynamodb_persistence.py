@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import time
+
 import boto3
 import pytest
 from botocore.config import Config
 from botocore.stub import Stubber
 
+from aws_lambda_powertools.utilities.circuit_breaker import circuit_breaker
 from aws_lambda_powertools.utilities.circuit_breaker.config import CircuitBreakerConfig
 from aws_lambda_powertools.utilities.circuit_breaker.exceptions import CircuitBreakerConfigError
 from aws_lambda_powertools.utilities.circuit_breaker.persistence import (
@@ -98,6 +101,52 @@ def test_try_acquire_half_open_loses_on_conditional_failure(persistence):
     stubber.add_client_error("put_item", service_error_code="ConditionalCheckFailedException")
     with stubber:
         assert persistence.try_acquire_half_open("payment", "env-b", 1000) is False
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        pytest.param({"state": {"S": "OPEN"}}, id="open_recovery_window_elapsed"),
+        pytest.param(
+            {
+                "state": {"S": "HALF_OPEN"},
+                "half_open_owner": {"S": "recycled-worker"},
+                "probe_lease_expiry": {"N": "1"},
+            },
+            id="half_open_lease_expired",
+        ),
+    ],
+)
+def test_probe_election_store_error_falls_back_and_retries_after_recovery(stored):
+    # GIVEN a circuit past its recovery window and a DynamoDB table that throttles the probe election write
+    client = boto3.client("dynamodb", config=Config(region_name="us-east-1"))
+    store = CircuitBreakerDynamoDBPersistence(table_name=TABLE_NAME, boto3_client=client)
+    config = CircuitBreakerConfig(recovery_timeout=30, success_threshold=2, local_cache_max_age=0)
+    item = {"id": {"S": "payment"}, "failure_count": {"N": "3"}, "opened_at": {"N": str(int(time.time()) - 100)}}
+    item.update(stored)
+    protected_calls = []
+
+    @circuit_breaker(name="payment", persistence_store=store, config=config, on_circuit_open=lambda circuit: "fallback")
+    def charge():
+        protected_calls.append(1)
+        return "charged"
+
+    stubber = Stubber(client)
+    stubber.add_response("get_item", {"Item": item})
+    stubber.add_client_error("put_item", service_error_code="ProvisionedThroughputExceededException")
+    stubber.add_response("get_item", {"Item": item})
+    stubber.add_response("put_item", {})
+
+    with stubber:
+        # WHEN the election write fails, THEN the call is answered by the open-circuit fallback
+        assert charge() == "fallback"
+        assert protected_calls == []
+
+        # WHEN the store recovers, THEN the next call wins the election and probes the downstream
+        assert charge() == "charged"
+        assert protected_calls == [1]
+
+    stubber.assert_no_pending_responses()
 
 
 def test_save_closed_updates_record(persistence):
