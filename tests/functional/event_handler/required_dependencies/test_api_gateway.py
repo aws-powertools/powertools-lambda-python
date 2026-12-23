@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import re
@@ -1087,6 +1088,87 @@ def test_cors_preflight():
     assert "Content-Type" not in headers
     assert "Access-Control-Allow-Origin" in result["multiValueHeaders"]
     assert headers["Access-Control-Allow-Methods"] == [",".join(sorted(["DELETE", "GET", "OPTIONS"]))]
+
+
+@pytest.mark.parametrize(
+    "cors_config, origin",
+    [
+        # A request without an Origin header is not a CORS request, even when all origins are allowed
+        (CORSConfig(), None),
+        (CORSConfig(allow_origin="https://example.org"), "https://not-allowed.example.com"),
+    ],
+    ids=["wildcard_missing_origin", "disallowed_origin"],
+)
+def test_cors_preflight_without_allowed_origin_omits_cors_headers(cors_config, origin):
+    # GIVEN an event for an OPTIONS call that does not match any of the given routes
+    # AND cors is enabled
+    app = ApiGatewayResolver(cors=cors_config)
+
+    @app.get("/foo")
+    def foo_cors(): ...
+
+    # AND the request has no Origin header, or one that is not allowed
+    headers = {} if origin is None else {"Origin": origin}
+
+    # WHEN calling the handler
+    result = app({"path": "/foo", "httpMethod": "OPTIONS", "headers": headers}, None)
+
+    # THEN return no content
+    # AND no Access-Control headers are returned
+    assert result["statusCode"] == 204
+    assert result["body"] == ""
+    assert not [header for header in result["multiValueHeaders"] if header.lower().startswith("access-control-")]
+
+
+@pytest.mark.parametrize(
+    "cors_config, origin",
+    [
+        # A request without an Origin header is not a CORS request, even when all origins are allowed
+        (CORSConfig(), None),
+        (CORSConfig(allow_origin="https://example.org"), "https://not-allowed.example.com"),
+    ],
+    ids=["wildcard_missing_origin", "disallowed_origin"],
+)
+def test_cors_preflight_without_allowed_origin_omits_cors_headers_async(cors_config, origin):
+    # GIVEN an event for an OPTIONS call that does not match any of the given routes
+    # AND cors is enabled
+    app = APIGatewayRestResolver(cors=cors_config)
+
+    @app.get("/foo")
+    def foo_cors(): ...
+
+    # AND the request has no Origin header, or one that is not allowed
+    headers = {} if origin is None else {"Origin": origin}
+
+    # WHEN resolving the event asynchronously
+    result = asyncio.run(app.resolve_async({"path": "/foo", "httpMethod": "OPTIONS", "headers": headers}, None))
+
+    # THEN return no content
+    # AND no Access-Control headers are returned
+    assert result["statusCode"] == 204
+    assert result["body"] == ""
+    assert not [header for header in result["multiValueHeaders"] if header.lower().startswith("access-control-")]
+
+
+def test_cors_preflight_allowed_origin_async():
+    # GIVEN an event for an OPTIONS call that does not match any of the given routes
+    # AND cors is enabled for a single origin
+    app = APIGatewayRestResolver(cors=CORSConfig(allow_origin="https://example.org"))
+
+    @app.get("/foo")
+    def foo_cors(): ...
+
+    # WHEN resolving an event with the allowed Origin asynchronously
+    event = {"path": "/foo", "httpMethod": "OPTIONS", "headers": {"Origin": "https://example.org"}}
+    result = asyncio.run(app.resolve_async(event, None))
+
+    # THEN return no content
+    # AND include Access-Control-Allow-Methods of the cors methods used
+    assert result["statusCode"] == 204
+    assert result["body"] == ""
+    headers = result["multiValueHeaders"]
+    assert headers["Access-Control-Allow-Origin"] == ["https://example.org"]
+    assert headers["Access-Control-Allow-Methods"] == [",".join(sorted(["GET", "OPTIONS"]))]
 
 
 def test_custom_preflight_response():
