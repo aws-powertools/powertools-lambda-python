@@ -151,6 +151,16 @@ class PaidQuoteOrQuote:
 
 
 @dataclasses.dataclass
+class Scheduled:
+    due: date
+
+
+@dataclasses.dataclass
+class DictOrScheduled:
+    payload: dict[str, str] | Scheduled
+
+
+@dataclasses.dataclass
 class DatetimeOrDate:
     when: datetime | date
 
@@ -290,6 +300,8 @@ def test_dataclass_serializer_replays_plain_string_fields_unchanged():
         pytest.param(QuoteOrPaidQuote(quote=PaidQuote(id="x")), id="union-superset-second"),
         pytest.param(PaidQuoteOrQuote(quote=Quote(id="x")), id="union-subset-second"),
         pytest.param(PaidQuoteOrQuote(quote=PaidQuote(id="x")), id="union-superset-first"),
+        pytest.param(DictOrScheduled(payload={"due": "TBD"}), id="union-dict-before-dataclass"),
+        pytest.param(DictOrScheduled(payload={"due": "2026-12-23"}), id="union-dict-before-dataclass-date-like"),
         pytest.param(DatetimeOrDate(when=date(2024, 1, 1)), id="datetime-or-date-with-date"),
         pytest.param(DatetimeOrDate(when=datetime(2024, 1, 1)), id="datetime-or-date-with-datetime"),
         pytest.param(DateOrDatetime(when=date(2024, 1, 1)), id="date-or-datetime-with-date"),

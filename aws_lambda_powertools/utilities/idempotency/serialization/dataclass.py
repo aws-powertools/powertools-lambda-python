@@ -51,6 +51,8 @@ def _find_dataclass(value: Any, args: tuple) -> Any:
     """Every field is stored, so matching names identify which dataclass of a union was saved."""
     if isinstance(value, dict):
         for arg in args:
+            if arg is dict or get_origin(arg) is dict:
+                break  # a dict declared earlier takes any stored object
             if isinstance(arg, type) and is_dataclass(arg) and value.keys() == {f.name for f in fields(arg)}:
                 return arg
     return None
