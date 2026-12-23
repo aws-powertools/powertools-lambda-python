@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Mapping, MutableMapping, MutableSequence, MutableSet, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import fields, is_dataclass
 from decimal import Decimal, InvalidOperation
 from enum import Enum
@@ -20,6 +22,15 @@ from aws_lambda_powertools.utilities.idempotency.serialization.functions import 
 
 DataClass = Any
 
+_CONCRETE_CONTAINERS: dict[Any, type] = {
+    Sequence: list,
+    MutableSequence: list,
+    AbstractSet: set,
+    MutableSet: set,
+    Mapping: dict,
+    MutableMapping: dict,
+}
+
 
 def _to_json_compatible(value: Any) -> Any:
     """Convert a dataclass result into values the idempotency JSON encoder can store."""
@@ -36,9 +47,28 @@ def _to_json_compatible(value: Any) -> Any:
     return str(value) if isinstance(value, UUID) else value
 
 
+def _find_dataclass(value: Any, args: tuple) -> Any:
+    """Every field is stored, so matching names identify which dataclass of a union was saved."""
+    if isinstance(value, dict):
+        for arg in args:
+            if isinstance(arg, type) and is_dataclass(arg) and value.keys() == {f.name for f in fields(arg)}:
+                return arg
+    return None
+
+
+def _is_date_read_as_datetime(value: Any, arg: Any, args: tuple) -> bool:
+    """fromisoformat() reads a date as a datetime at midnight; a stored datetime always has a "T"."""
+    return arg is dt.datetime and dt.date in args and isinstance(value, str) and "T" not in value
+
+
 def _convert_union(value: Any, type_hint: Any) -> Any:
-    for arg in get_args(type_hint):
-        if arg is type(None):
+    args = get_args(type_hint)
+    model = _find_dataclass(value, args)
+    if model:
+        return _build_dataclass(model, value)
+
+    for arg in args:
+        if arg is type(None) or _is_date_read_as_datetime(value, arg, args):
             continue
         converted = _from_json_compatible(value, arg)
         if converted is not value:
@@ -69,10 +99,28 @@ def _convert_scalar(value: Any, type_hint: type) -> Any:
     return value
 
 
+def _convert_key(key: Any, key_type: Any) -> Any:
+    """JSON object keys are always strings, so turn them back into the declared key type."""
+    if not isinstance(key, str) or not isinstance(key_type, type):
+        return key
+    if key_type is bool:
+        return {"true": True, "false": False}.get(key, key)
+    try:
+        if issubclass(key_type, int):
+            return key_type(int(key))
+        if issubclass(key_type, float):
+            return key_type(float(key))
+        if issubclass(key_type, Enum):
+            return key_type(key)
+    except ValueError:
+        pass
+    return key
+
+
 def _convert_mapping(value: dict, type_hint: Any) -> dict:
     args = get_args(type_hint)
-    value_type = args[1] if len(args) == 2 else Any
-    return {k: _from_json_compatible(v, value_type) for k, v in value.items()}
+    key_type, value_type = args if len(args) == 2 else (Any, Any)
+    return {_convert_key(k, key_type): _from_json_compatible(v, value_type) for k, v in value.items()}
 
 
 def _convert_type(value: Any, type_hint: type) -> Any:
@@ -95,6 +143,7 @@ def _from_json_compatible(value: Any, type_hint: Any) -> Any:
         return None
 
     origin = get_origin(type_hint)
+    origin = _CONCRETE_CONTAINERS.get(origin, origin)
     if origin is Union or origin is UnionType:
         return _convert_union(value, type_hint)
     if origin in (list, set, frozenset, tuple) and isinstance(value, list):
@@ -116,7 +165,16 @@ def _build_dataclass(model: type[DataClass], data: dict) -> DataClass:
     for key, value in data.items():
         type_hint = hints.get(key)
         converted[key] = _from_json_compatible(value, type_hint) if type_hint is not None else value
-    return model(**converted)
+    return _construct(model, converted)
+
+
+def _construct(model: type[DataClass], values: dict) -> DataClass:
+    """Pass init fields to the constructor and set the init=False ones afterwards."""
+    late_fields = {f.name for f in fields(model) if not f.init}
+    instance = model(**{k: v for k, v in values.items() if k not in late_fields})
+    for name in late_fields & values.keys():
+        object.__setattr__(instance, name, values[name])  # also works on frozen dataclasses
+    return instance
 
 
 class DataclassSerializer(BaseIdempotencyModelSerializer):
