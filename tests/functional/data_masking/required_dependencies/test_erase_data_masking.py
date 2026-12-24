@@ -657,3 +657,38 @@ def test_erase_enum_value(data_masker):
     # THEN only the member value is considered and masked, no class internals leak into the output
     assert result == {"status": DATA_MASKING_STRING, "other": "keep"}
     assert prepare_data(data) == {"status": "active-token", "other": "keep"}
+
+
+@pytest.mark.parametrize("expression", ["$", "@", "`this`"])
+def test_erase_field_expression_selecting_whole_document_masks_it(data_masker, expression):
+    # GIVEN a field expression that selects the whole document
+    data = {"password": "secret", "card": {"number": "1234-5678"}}
+
+    # WHEN erasing with that expression
+    result = data_masker.erase(data, fields=[expression])
+
+    # THEN the whole document is masked, the same as erase without fields
+    assert result == data_masker.erase(data)
+
+
+def test_erase_field_expression_selecting_whole_document_with_mask_options(data_masker):
+    # GIVEN a JSON string and a field expression that selects the whole document
+    data = json.dumps({"password": "secret", "card": {"number": "1234-5678"}})
+
+    # WHEN erasing with a dynamic mask
+    result = data_masker.erase(data, fields=["$"], dynamic_mask=True)
+
+    # THEN every value is masked and the structure is kept
+    assert result == {"password": "******", "card": {"number": "****-****"}}
+
+
+@pytest.mark.parametrize("path", ["$", "@"])
+def test_erase_masking_rule_selecting_whole_document_masks_it(data_masker, path):
+    # GIVEN a masking rule whose path selects the whole document
+    data = {"password": "secret", "card": {"number": "1234-5678"}}
+
+    # WHEN erasing with that rule
+    result = data_masker.erase(data, masking_rules={path: {"dynamic_mask": True}})
+
+    # THEN every value is masked and the structure is kept
+    assert result == {"password": "******", "card": {"number": "****-****"}}

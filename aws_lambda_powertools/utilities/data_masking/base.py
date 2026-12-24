@@ -435,6 +435,12 @@ class DataMasking:
                     # If the data for the field is not found, warning.
                     warnings.warn(f"Field or expression {field_parse} not found", stacklevel=2)
 
+            # "$" and "@" select the whole document, which json_parse.update() hands back without calling the callback
+            if any(match.context is None for match in result_parse):
+                document = {"$": data_parsed}
+                update_callback(field_value=data_parsed, fields=document, field_name="$")
+                return document["$"]
+
             # For in-place updates, json_parse accepts a callback function
             # that receives 3 args: field_value, fields, field_name
             # We create a partial callback to pre-populate known provider options (action, provider opts, enc ctx)
@@ -482,7 +488,8 @@ class DataMasking:
                 try:
                     # the provider recurses into dicts and lists; str() here would mask the Python repr instead
                     masked_value = self.provider.erase(value, **rule)
-                    match.full_path.update(result, masked_value)
+                    # update() changes nested values in place, but returns the new value when the path is the root
+                    result = match.full_path.update(result, masked_value)
                 except DataMaskingError:
                     raise
                 except Exception as exc:
