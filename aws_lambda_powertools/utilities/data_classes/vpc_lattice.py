@@ -192,6 +192,12 @@ class VPCLatticeEventV2(VPCLatticeEventBase):
         params = self.get("queryStringParameters") or {}
         return {k: ",".join(v) for k, v in params.items()}
 
+    @cached_property
+    def resolved_query_string_parameters(self) -> dict[str, list[str]]:
+        """Keep each VPC Lattice V2 query value intact instead of splitting on commas."""
+        params = self.get("queryStringParameters") or {}
+        return {k: list(v) for k, v in params.items()}
+
     @property
     def resolved_headers_field(self) -> dict[str, str]:
         if self.headers is not None:
