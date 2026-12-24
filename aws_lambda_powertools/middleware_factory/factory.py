@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import functools
-import inspect
 import logging
 from typing import TYPE_CHECKING, Any
 
@@ -119,7 +118,8 @@ def lambda_handler_decorator(decorator: Callable | None = None, trace_execution:
         if func is None:
             return functools.partial(final_decorator, **kwargs)
 
-        if not inspect.isfunction(func):
+        # Any callable is a handler (a function, app.resolve, a callable instance, a functools.partial)
+        if not callable(func):
             # @custom_middleware(True) vs @custom_middleware(log_event=True)
             raise MiddlewareInvalidArgumentError(
                 f"Only keyword arguments is supported for middlewares: {decorator.__qualname__} received {func}",  # type: ignore # noqa: E501
