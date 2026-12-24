@@ -73,11 +73,13 @@ _SAFE_URI = "-._~()'!*:@,;=+&$"  # https://www.ietf.org/rfc/rfc3986.txt
 # API GW/ALB decode non-safe URI chars; we must support them too
 _UNSAFE_URI = r"%<> \[\]{}|^"
 _NAMED_GROUP_BOUNDARY_PATTERN = rf"(?P\1[{_SAFE_URI}{_UNSAFE_URI}\\w]+)"
-_ROUTE_REGEX = "^{}$"
-# A rule with any of these is a regex route (/files/.+), matched in registration order with the dynamic routes.
-# "." is left out so that exact paths such as /v1.0/health or /.well-known/jwks.json stay exact routes.
+# the rule is grouped so that an alternation inside it ("/a|/b") cannot split the anchors
+_ROUTE_REGEX = "^(?:{})$"
+# A rule with any of these is a regex (/proxy/.+), not an exact path (/proxy/health).
+# "." is left out: a rule whose only metacharacter is "." (/files/readme.txt, /v1.0/health)
+# still matches one fixed-length path shape, so it counts as an exact path.
 _REGEX_METACHARACTERS = frozenset("^$*+?{}[]\\|()")
-# Escaped punctuation such as \. in /robots\.txt is literal, so it doesn't make a rule a regex route; \d or \w do.
+# Escaped punctuation such as \. in /robots\.txt is literal, so it doesn't make a rule a regex; \d or \w do.
 _ESCAPED_PUNCTUATION_PATTERN = re.compile(r"\\\W")
 _JSON_DUMP_CALL = partial(json.dumps, separators=(",", ":"), cls=Encoder)
 _ALB_MAX_RESPONSE_SIZE = 1024 * 1024
@@ -2594,8 +2596,8 @@ class ApiGatewayResolver(BaseRouter):
                 # We store dynamic (/studies/{studyid}) and static routes (/studies/fetch) separately.
                 # Then attempt a match for static routes before dynamic routes.
                 # This ensures that the most specific route is prioritized and processed first (studies/fetch).
-                # A regex rule without named groups (/files/.+) is not an exact path: it goes with the dynamic
-                # routes, so exact routes match first and regex routes match in registration order.
+                # A regex rule without named groups (/proxy/.+) is not an exact path (/proxy/health), so it goes with
+                # the dynamic routes: exact paths match first, then all regex rules in registration order.
                 if _route.rule.groups > 0 or not _REGEX_METACHARACTERS.isdisjoint(
                     _ESCAPED_PUNCTUATION_PATTERN.sub("", rule),
                 ):
@@ -2858,6 +2860,20 @@ class ApiGatewayResolver(BaseRouter):
     def _has_debug(debug: bool | None = None) -> bool:
         # It might have been explicitly switched off (debug=False)
         return debug if debug is not None else powertools_dev_is_set()
+
+    @staticmethod
+    def _join_prefix_and_rule(prefix: str, rule: str) -> str:
+        """Join a router prefix and a route rule into one rule.
+
+        When either side contains an alternation ("/v1|/v2", "/users|/groups"), each side is grouped first,
+        so the "|" stays inside its own side and the prefix keeps applying to every alternative.
+        Plain rules are joined as before, so their path stays a plain path for OpenAPI and route ordering.
+        """
+        if rule.startswith("/"):
+            prefix = prefix.rstrip("/")
+        if "|" in prefix or "|" in rule:
+            return f"(?:{prefix})(?:{rule})"
+        return f"{prefix}{rule}"
 
     @staticmethod
     def _compile_regex(rule: str, base_regex: str = _ROUTE_REGEX):
@@ -3213,10 +3229,8 @@ class ApiGatewayResolver(BaseRouter):
                 rule = route[0]
                 if rule == "/":
                     rule = prefix
-                elif rule.startswith("/"):
-                    rule = f"{prefix.rstrip('/')}{rule}"
                 else:
-                    rule = f"{prefix}{rule}"
+                    rule = self._join_prefix_and_rule(prefix, rule)
                 new_route = (rule, *route[1:])
 
             # Middlewares are stored by route separately - must grab them to include
@@ -3467,7 +3481,7 @@ class APIGatewayRestResolver(ApiGatewayResolver):
     # Override _compile_regex to exclude trailing slashes for route resolution
     @staticmethod
     def _compile_regex(rule: str, base_regex: str = _ROUTE_REGEX):
-        return super(APIGatewayRestResolver, APIGatewayRestResolver)._compile_regex(rule, "^{}/*$")
+        return super(APIGatewayRestResolver, APIGatewayRestResolver)._compile_regex(rule, "^(?:{})/*$")
 
 
 class APIGatewayHttpResolver(ApiGatewayResolver):

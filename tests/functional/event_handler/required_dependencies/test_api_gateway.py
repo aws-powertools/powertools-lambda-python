@@ -1376,6 +1376,85 @@ def test_route_rule_supports_documented_catch_all_regex(rule: str, path: str, ex
     assert json.loads(result["body"]) == expected_route_keys
 
 
+@pytest.mark.parametrize("catch_all_first", [True, False], ids=["catch-all registered first", "exact registered first"])
+def test_exact_route_takes_precedence_over_catch_all_regex(catch_all_first: bool):
+    # GIVEN an exact route and a catch-all regex route under the same prefix
+    app = APIGatewayRestResolver()
+
+    def catch_all():
+        return {"route": "catch-all"}
+
+    def health():
+        return {"route": "health"}
+
+    routes = [("/proxy/.+", catch_all), ("/proxy/health", health)]
+    for rule, func in routes if catch_all_first else reversed(routes):
+        app.get(rule)(func)
+
+    # WHEN calling the event handler with the exact path and with another path
+    exact = app({"httpMethod": "GET", "path": "/proxy/health"}, None)
+    other = app({"httpMethod": "GET", "path": "/proxy/other"}, None)
+
+    # THEN the exact route wins whatever the registration order, as the "Catch-all routes" docs say
+    assert json.loads(exact["body"]) == {"route": "health"}
+    assert json.loads(other["body"]) == {"route": "catch-all"}
+
+
+@pytest.mark.parametrize(
+    "catch_all_rule, exact_path, other_path",
+    [
+        pytest.param("/.well-known/.+", "/.well-known/jwks.json", "/.well-known/other", id="dot in file name"),
+        pytest.param("/files/.+", "/files/readme.txt", "/files/other", id="file extension"),
+        pytest.param("/v1.0/.+", "/v1.0/health", "/v1.0/other", id="versioned prefix"),
+    ],
+)
+def test_exact_route_with_dot_takes_precedence_over_catch_all_regex(
+    catch_all_rule: str,
+    exact_path: str,
+    other_path: str,
+):
+    # GIVEN a catch-all regex route registered before an exact route whose path contains a dot
+    app = APIGatewayRestResolver()
+
+    @app.get(catch_all_rule)
+    def catch_all():
+        return {"route": "catch-all"}
+
+    @app.get(exact_path)
+    def exact():
+        return {"route": "exact"}
+
+    # WHEN calling the event handler with the exact path and with another path
+    exact_result = app({"httpMethod": "GET", "path": exact_path}, None)
+    other_result = app({"httpMethod": "GET", "path": other_path}, None)
+
+    # THEN the exact route wins, and other paths still go to the catch-all
+    assert json.loads(exact_result["body"]) == {"route": "exact"}
+    assert json.loads(other_result["body"]) == {"route": "catch-all"}
+
+
+def test_exact_route_from_router_takes_precedence_over_catch_all_regex():
+    # GIVEN a catch-all regex route on the app, and an exact route included later from a prefixed router
+    app = APIGatewayRestResolver()
+    router = Router()
+
+    @app.get("/proxy/.+")
+    def catch_all():
+        return {"route": "catch-all"}
+
+    @router.get("/health")
+    def health():
+        return {"route": "health"}
+
+    app.include_router(router, prefix="/proxy")
+
+    # WHEN calling the event handler with the exact path
+    result = app({"httpMethod": "GET", "path": "/proxy/health"}, None)
+
+    # THEN the exact route from the router wins
+    assert json.loads(result["body"]) == {"route": "health"}
+
+
 def test_catch_all_registered_last_does_not_shadow_dynamic_routes():
     # GIVEN a dynamic route and the catch-all routes registered after it, as the "Catch-all routes" docs advise
     app = APIGatewayRestResolver()
@@ -1401,25 +1480,6 @@ def test_catch_all_registered_last_does_not_shadow_dynamic_routes():
     assert json.loads(user["body"]) == {"route": "get_user", "user_id": "123"}
     assert json.loads(files["body"]) == {"route": "get_user_files", "user_id": "123"}
     assert json.loads(other["body"]) == {"route": "catch-all"}
-
-
-def test_exact_route_registered_after_catch_all_takes_precedence():
-    # GIVEN a catch-all route registered before an exact route
-    app = APIGatewayRestResolver()
-
-    @app.get(".+")
-    def catch_all():
-        return {"route": "catch-all"}
-
-    @app.get("/health")
-    def health():
-        return {"route": "health"}
-
-    # WHEN calling the event handler with the exact path
-    result = app({"httpMethod": "GET", "path": "/health"}, None)
-
-    # THEN the exact route wins over the regex route, whatever the registration order
-    assert json.loads(result["body"]) == {"route": "health"}
 
 
 @pytest.mark.parametrize(
@@ -2566,3 +2626,102 @@ def test_api_gateway_resolver_with_custom_deserializer():
     assert result["statusCode"] == 200
     assert result["multiValueHeaders"]["Content-Type"] == [content_types.APPLICATION_JSON]
     assert result["body"] == '{"amount":"2.2999999999999998"}'
+
+
+# --- a "|" in a route or prefix must stay inside the anchors (#9071) --------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path, expected_status",
+    [("/a", 200), ("/b", 200), ("/a/anything", 404), ("/b/anything", 404), ("/c", 404)],
+)
+def test_route_alternation_matches_only_the_whole_path(path: str, expected_status: int):
+    # GIVEN a route written as an alternation
+    app = APIGatewayRestResolver()
+
+    @app.get("/a|/b")
+    def a_or_b():
+        return {"ok": True}
+
+    # WHEN calling the event handler
+    result = app({"httpMethod": "GET", "path": path}, None)
+
+    # THEN only the two alternatives match, not any path that merely starts with one of them
+    assert result["statusCode"] == expected_status
+
+
+@pytest.mark.parametrize(
+    "path, expected_status",
+    [("/admin/users", 200), ("/admin/groups", 200), ("/groups", 404), ("/users", 404), ("/admin/groups/1", 404)],
+)
+def test_router_prefix_applies_to_every_alternative_of_the_rule(path: str, expected_status: int):
+    # GIVEN a router with an alternation rule included under a prefix
+    app = APIGatewayRestResolver()
+    router = Router()
+
+    @router.get("/users|/groups")
+    def users_or_groups():
+        return {"ok": True}
+
+    app.include_router(router, prefix="/admin")
+
+    # WHEN calling the event handler
+    result = app({"httpMethod": "GET", "path": path}, None)
+
+    # THEN the prefix is required for both alternatives and nothing outside it matches
+    assert result["statusCode"] == expected_status
+
+
+@pytest.mark.parametrize(
+    "path, expected_status",
+    [("/v1/secret", 200), ("/v2/secret", 200), ("/v1/anything", 404), ("/v3/secret", 404), ("/secret", 404)],
+)
+def test_router_prefix_alternation_applies_to_the_whole_rule(path: str, expected_status: int):
+    # GIVEN a router included under a prefix written as an alternation
+    app = APIGatewayRestResolver()
+    router = Router()
+
+    @router.get("/secret")
+    def secret():
+        return {"ok": True}
+
+    app.include_router(router, prefix="/v1|/v2")
+
+    # WHEN calling the event handler
+    result = app({"httpMethod": "GET", "path": path}, None)
+
+    # THEN each prefix alternative is followed by the rule, and nothing else matches
+    assert result["statusCode"] == expected_status
+
+
+def test_rest_resolver_alternation_still_ignores_trailing_slash():
+    # GIVEN a REST resolver route written as an alternation
+    app = APIGatewayRestResolver()
+
+    @app.get("/a|/b")
+    def a_or_b():
+        return {"ok": True}
+
+    # WHEN calling with a trailing slash, which the REST resolver tolerates
+    # THEN both alternatives still match
+    assert app({"httpMethod": "GET", "path": "/a/"}, None)["statusCode"] == 200
+    assert app({"httpMethod": "GET", "path": "/b/"}, None)["statusCode"] == 200
+
+
+def test_router_prefix_with_dynamic_route_is_unchanged():
+    # GIVEN a prefixed router with a dynamic route and no alternation
+    app = APIGatewayRestResolver()
+    router = Router()
+
+    @router.get("/accounts/<account_id>")
+    def account(account_id: str):
+        return {"account_id": account_id}
+
+    app.include_router(router, prefix="/v1")
+
+    # WHEN calling the event handler
+    result = app({"httpMethod": "GET", "path": "/v1/accounts/123"}, None)
+
+    # THEN the route resolves as before and the path stays a plain path
+    assert json.loads(result["body"]) == {"account_id": "123"}
+    assert app({"httpMethod": "GET", "path": "/accounts/123"}, None)["statusCode"] == 404

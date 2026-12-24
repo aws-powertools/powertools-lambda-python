@@ -378,7 +378,9 @@ circuit as **closed**. A circuit breaker should never become the outage it is me
 
 ### Observability with metrics
 
-Register an `on_transition` hook to be notified whenever the circuit changes state (open, probe, close, reopen). The hook fires **only on transitions**, never on the per-invocation hot path, so it is a safe place to emit a CloudWatch metric without giving up the write-free healthy path. It receives a single `CircuitTransition` (`circuit_name`, `from_state`, `to_state`, `opened_at`).
+Register an `on_transition` hook to be notified whenever the circuit changes state (open, probe, close, reopen).
+The hook fires **only on transitions**, never on the per-invocation hot path, so it is a safe place to emit a CloudWatch metric without giving up the write-free healthy path.
+It receives a single `CircuitTransition` (`circuit_name`, `from_state`, `to_state`, `opened_at`).
 
 **working_with_metrics.py**
 
