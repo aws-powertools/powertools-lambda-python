@@ -344,7 +344,9 @@ class BaseProxyEvent(DictWrapper):
             List of query string values
         """
         return get_multi_value_query_string_values(
-            multi_value_query_string_parameters=self.multi_value_query_string_parameters,
+            multi_value_query_string_parameters=(
+                self.multi_value_query_string_parameters or self.resolved_query_string_parameters
+            ),
             name=name,
             default_values=default_values,
         )
