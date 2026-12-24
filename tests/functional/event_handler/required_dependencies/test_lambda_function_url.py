@@ -97,3 +97,51 @@ def test_lambda_function_url_get_base_path_checks_http_path():
     # WHEN deriving the base path
     # THEN it comes from the http path, not the http method
     assert app._get_base_path() == "/live"
+
+
+def test_lambda_function_url_set_cookie_header_goes_to_cookies():
+    # GIVEN a route returning Set-Cookie values as a header (any casing) plus a Cookie object
+    app = LambdaFunctionUrlResolver()
+
+    @app.get("/")
+    def foo():
+        return Response(
+            200,
+            content_types.TEXT_PLAIN,
+            "foo",
+            headers={
+                "set-cookie": ["session=abc; Expires=Wed, 21 Oct 2026 07:28:00 GMT", "theme=dark"],
+                "X-Other": ["a", "b"],
+            },
+            cookies=[Cookie("lang", "en")],
+        )
+
+    # WHEN calling the event handler
+    result = app(load_event("lambdaFunctionUrlEvent.json"), {})
+
+    # THEN each value is its own cookie and no Set-Cookie header is comma-joined
+    assert result["cookies"] == [
+        "lang=en; Secure",
+        "session=abc; Expires=Wed, 21 Oct 2026 07:28:00 GMT",
+        "theme=dark",
+    ]
+    assert not any(k.lower() == "set-cookie" for k in result["headers"])
+    assert result["headers"]["X-Other"] == "a, b"
+
+
+def test_http_api_set_cookie_header_single_string_goes_to_cookies():
+    # GIVEN a route returning a single Set-Cookie string header
+    from aws_lambda_powertools.event_handler import APIGatewayHttpResolver
+
+    app = APIGatewayHttpResolver()
+
+    @app.get("/my/path")
+    def foo():
+        return Response(200, content_types.TEXT_PLAIN, "foo", headers={"Set-Cookie": "theme=dark"})
+
+    # WHEN calling the event handler
+    result = app(load_event("apiGatewayProxyV2Event_GET.json"), {})
+
+    # THEN it is sent through the cookies field
+    assert result["cookies"] == ["theme=dark"]
+    assert "Set-Cookie" not in result["headers"]
