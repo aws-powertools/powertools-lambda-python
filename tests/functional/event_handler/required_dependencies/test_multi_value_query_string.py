@@ -86,3 +86,22 @@ def test_get_multi_value_query_string_values_missing_parameter_returns_default()
 
     # THEN the default values are returned
     assert observed["values"] == ["fallback"]
+
+
+def test_get_multi_value_query_string_values_keeps_commas_in_vpc_lattice_v2_values():
+    # GIVEN a VPC Lattice V2 event, which sends the values as a list, with commas inside the values
+    app = VPCLatticeV2Resolver()
+    event = load_event("vpcLatticeV2EventWithQueryString.json")
+    event["queryStringParameters"] = {"city": ["Boston, MA", "Seattle, WA"]}
+    observed = {}
+
+    @app.route(".+", method=["GET", "POST", "PUT", "DELETE", "PATCH"])
+    def handler():
+        observed["values"] = app.current_event.get_multi_value_query_string_values("city")
+        return {}
+
+    # WHEN reading every value of the parameter
+    app(event, {})
+
+    # THEN each value is returned whole
+    assert observed["values"] == ["Boston, MA", "Seattle, WA"]

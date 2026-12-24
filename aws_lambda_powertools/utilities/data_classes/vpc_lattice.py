@@ -193,6 +193,11 @@ class VPCLatticeEventV2(VPCLatticeEventBase):
         return {k: ",".join(v) for k, v in params.items()}
 
     @property
+    def multi_value_query_string_parameters(self) -> dict[str, list[str]]:
+        """The query string values as a list, as VPC Lattice V2 sends them in queryStringParameters."""
+        return self.get("queryStringParameters") or {}
+
+    @property
     def resolved_headers_field(self) -> dict[str, str]:
         if self.headers is not None:
             return {key.lower(): value for key, value in self.headers.items()}
