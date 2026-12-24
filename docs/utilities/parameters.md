@@ -118,7 +118,7 @@ You can fetch secrets stored in Secrets Manager using `get_secret`.
 You can fetch multiple secrets from Secrets Manager in a single API call using `get_secrets_by_name`. This reduces the number of API calls and improves performance when you need to retrieve several secrets at once.
 
 ???+ info "Batch retrieval benefits"
-    - **Performance**: Retrieve up to 20 secrets in one API call
+    - **Performance**: Retrieve up to 10 secrets in one API call; longer lists are split into groups of 10
     - **Cost optimization**: Fewer API calls reduce AWS costs
     - **Error resilience**: Partial failures don't break the entire operation
     - **Advanced filtering**: Use additional filters beyond secret names
