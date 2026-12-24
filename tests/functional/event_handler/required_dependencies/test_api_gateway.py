@@ -1455,6 +1455,79 @@ def test_exact_route_from_router_takes_precedence_over_catch_all_regex():
     assert json.loads(result["body"]) == {"route": "health"}
 
 
+def test_catch_all_registered_last_does_not_shadow_dynamic_routes():
+    # GIVEN a dynamic route and the catch-all routes registered after it, as the "Catch-all routes" docs advise
+    app = APIGatewayRestResolver()
+
+    @app.get("/users/<user_id>")
+    def get_user(user_id: str):
+        return {"route": "get_user", "user_id": user_id}
+
+    @app.get("/users/<user_id>/files/.+")
+    def get_user_files(user_id: str):
+        return {"route": "get_user_files", "user_id": user_id}
+
+    @app.get(".+")
+    def catch_all():
+        return {"route": "catch-all"}
+
+    # WHEN calling the event handler with paths of the dynamic routes and with another path
+    user = app({"httpMethod": "GET", "path": "/users/123"}, None)
+    files = app({"httpMethod": "GET", "path": "/users/123/files/docs/report.txt"}, None)
+    other = app({"httpMethod": "GET", "path": "/orders/1"}, None)
+
+    # THEN the dynamic routes handle their paths and the catch-all only the rest
+    assert json.loads(user["body"]) == {"route": "get_user", "user_id": "123"}
+    assert json.loads(files["body"]) == {"route": "get_user_files", "user_id": "123"}
+    assert json.loads(other["body"]) == {"route": "catch-all"}
+
+
+@pytest.mark.parametrize(
+    "first_rule, exact_rule, path",
+    [
+        pytest.param("/<name>", r"/robots\.txt", "/robots.txt", id="escaped dot after a dynamic route"),
+        pytest.param("/<version>/health", r"/v1\.0/health", "/v1.0/health", id="escaped dot in a version"),
+        pytest.param(".+", r"/robots\.txt", "/robots.txt", id="escaped dot after a catch-all"),
+    ],
+)
+def test_exact_route_with_escaped_punctuation_takes_precedence(first_rule: str, exact_rule: str, path: str):
+    # GIVEN an exact route that escapes its dot, registered after a route that also matches its path
+    app = APIGatewayRestResolver()
+
+    @app.get(first_rule)
+    def first(**route_keys):
+        return {"route": "first"}
+
+    @app.get(exact_rule)
+    def exact():
+        return {"route": "exact"}
+
+    # WHEN calling the event handler with the exact path
+    result = app({"httpMethod": "GET", "path": path}, None)
+
+    # THEN the escaped dot is literal, so the rule is still an exact route and wins
+    assert json.loads(result["body"]) == {"route": "exact"}
+
+
+def test_regex_routes_match_in_registration_order():
+    # GIVEN two regex routes that both match a path
+    app = APIGatewayRestResolver()
+
+    @app.get("/files/<name>")
+    def get_file(name: str):
+        return {"route": "get_file"}
+
+    @app.get("/files/.+")
+    def catch_all():
+        return {"route": "catch-all"}
+
+    # WHEN calling the event handler with a path that both match
+    result = app({"httpMethod": "GET", "path": "/files/readme"}, None)
+
+    # THEN the first registered route wins, as the "Catch-all routes" docs say
+    assert json.loads(result["body"]) == {"route": "get_file"}
+
+
 def test_similar_dynamic_routes():
     # GIVEN
     app = ApiGatewayResolver()
