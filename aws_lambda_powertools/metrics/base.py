@@ -453,10 +453,12 @@ class MetricManager:
                 if default_dimensions:
                     self.set_default_dimensions(**default_dimensions)
                 response = lambda_handler(event, unwrapped_context, *args, **kwargs)
-                if capture_cold_start_metric:
-                    self._add_cold_start_metric(context=unwrapped_context)
             finally:
-                self.flush_metrics(raise_on_empty_metrics=raise_on_empty_metrics)
+                try:
+                    if capture_cold_start_metric:
+                        self._add_cold_start_metric(context=unwrapped_context)
+                finally:
+                    self.flush_metrics(raise_on_empty_metrics=raise_on_empty_metrics)
 
             return response
 

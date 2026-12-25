@@ -34,6 +34,31 @@ def test_datadog_coldstart(capsys):
     assert "example_fn2" in logs
 
 
+def test_datadog_coldstart_when_handler_raises(capsys):
+    reset_cold_start_flag()
+
+    # GIVEN a handler that fails on the first invocation only
+    metrics = DatadogMetrics(provider=DatadogProvider(flush_to_log=True))
+    LambdaContext = namedtuple("LambdaContext", "function_name")
+
+    @metrics.log_metrics(capture_cold_start_metric=True)
+    def lambda_handler(event, context):
+        metrics.add_metric(name="item_sold", value=1)
+        if event.get("fail"):
+            raise ValueError("handler error")
+
+    # WHEN the first invocation raises
+    with pytest.raises(ValueError, match="handler error"):
+        lambda_handler({"fail": True}, LambdaContext("example_fn2"))
+
+    # THEN the ColdStart metric is logged for that invocation
+    assert "ColdStart" in capsys.readouterr().out
+
+    # AND not for the next one
+    lambda_handler({}, LambdaContext("example_fn2"))
+    assert "ColdStart" not in capsys.readouterr().out
+
+
 def test_datadog_coldstart_with_constructor_parameter(capsys):
     reset_cold_start_flag()
 
