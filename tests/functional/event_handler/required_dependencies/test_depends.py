@@ -163,6 +163,90 @@ def test_depends_override_nested():
     app.dependency_overrides.clear()
 
 
+@pytest.mark.parametrize("enable_validation", [False, True])
+def test_depends_override_skips_original_sub_dependencies(enable_validation):
+    # GIVEN a dependency that has its own dependency
+    app = APIGatewayHttpResolver(enable_validation=enable_validation)
+    calls = []
+
+    def get_db_client() -> str:
+        calls.append("get_db_client")
+        return "real-db"
+
+    def get_table(db: Annotated[str, Depends(get_db_client)]) -> str:
+        return f"table-from-{db}"
+
+    @app.post("/my/path")
+    def handler(table: Annotated[str, Depends(get_table)]):
+        return {"table": table}
+
+    # WHEN it is replaced by an override without parameters
+    app.dependency_overrides[get_table] = lambda: "mock-table"
+    result = app(API_GW_V2_EVENT, {})
+
+    # THEN the override is used and the original's dependency is not called
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"table": "mock-table"}
+    assert calls == []
+
+
+@pytest.mark.parametrize("enable_validation", [False, True])
+def test_depends_override_resolves_its_own_dependencies(enable_validation):
+    # GIVEN an override that declares a different dependency than the original
+    app = APIGatewayHttpResolver(enable_validation=enable_validation)
+
+    def get_db_client() -> str:
+        return "real-db"
+
+    def get_table(db: Annotated[str, Depends(get_db_client)]) -> str:
+        return f"table-from-{db}"
+
+    def get_region() -> str:
+        return "eu-west-1"
+
+    def get_mock_table(region: Annotated[str, Depends(get_region)]) -> str:
+        return f"mock-table-{region}"
+
+    @app.post("/my/path")
+    def handler(table: Annotated[str, Depends(get_table)]):
+        return {"table": table}
+
+    # WHEN the route is called
+    app.dependency_overrides[get_table] = get_mock_table
+    result = app(API_GW_V2_EVENT, {})
+
+    # THEN the dependency of the override is resolved
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"table": "mock-table-eu-west-1"}
+
+    # AND it can be overridden too
+    app.dependency_overrides[get_region] = lambda: "us-east-1"
+    result = app(API_GW_V2_EVENT, {})
+    assert json.loads(result["body"]) == {"table": "mock-table-us-east-1"}
+
+
+def test_depends_override_with_same_parameter_name_receives_original_dependency():
+    # GIVEN an override that takes the original's parameter without declaring Depends()
+    app = APIGatewayHttpResolver()
+
+    def get_db_client() -> str:
+        return "real-db"
+
+    def get_table(db: Annotated[str, Depends(get_db_client)]) -> str:
+        return f"table-from-{db}"
+
+    @app.post("/my/path")
+    def handler(table: Annotated[str, Depends(get_table)]):
+        return {"table": table}
+
+    # WHEN the route is called
+    app.dependency_overrides[get_table] = lambda db: f"mock-table-from-{db}"
+    result = app(API_GW_V2_EVENT, {})
+
+    # THEN the override still receives the original's dependency
+    assert json.loads(result["body"]) == {"table": "mock-table-from-real-db"}
+
+
 def test_depends_multiple_handlers():
     """Dependencies work across different route handlers."""
     app = APIGatewayHttpResolver()
