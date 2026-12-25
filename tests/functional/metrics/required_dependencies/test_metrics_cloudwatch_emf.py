@@ -874,6 +874,33 @@ def test_emit_cold_start_metric_only_once(capsys, namespace, service, metric):
     assert "function_name" not in output
 
 
+def test_emit_cold_start_metric_when_handler_raises(capsys, namespace, service, metric):
+    # GIVEN a handler that fails on the first invocation only
+    my_metrics = Metrics(service=service, namespace=namespace)
+
+    @my_metrics.log_metrics(capture_cold_start_metric=True)
+    def lambda_handler(evt, context):
+        my_metrics.add_metric(**metric)
+        if evt.get("fail"):
+            raise ValueError("handler error")
+
+    LambdaContext = namedtuple("LambdaContext", "function_name")
+
+    # WHEN the first invocation raises
+    with pytest.raises(ValueError, match="handler error"):
+        lambda_handler({"fail": True}, LambdaContext("example_fn"))
+
+    # THEN both the ColdStart metric and the application metric are logged
+    cold_start_blob, custom_metrics_blob = capture_metrics_output_multiple_emf_objects(capsys)
+    assert cold_start_blob["ColdStart"] == [1.0]
+    assert cold_start_blob["function_name"] == "example_fn"
+    assert metric["name"] in custom_metrics_blob
+
+    # AND the next invocation is not reported as a cold start
+    lambda_handler({}, LambdaContext("example_fn"))
+    assert "ColdStart" not in capture_metrics_output(capsys)
+
+
 def test_log_metrics_decorator_no_metrics_warning(dimensions, namespace, service):
     # GIVEN Metrics is initialized
     my_metrics = Metrics(namespace=namespace, service=service)
