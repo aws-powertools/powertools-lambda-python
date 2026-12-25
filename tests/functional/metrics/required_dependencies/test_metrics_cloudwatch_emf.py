@@ -564,6 +564,77 @@ def test_log_metrics_raise_on_empty_metrics(capsys, metric, dimension, namespace
         lambda_handler({}, {})
 
 
+@pytest.mark.parametrize("fixture", ["a_hundred_metrics", "a_hundred_metric_values"])
+def test_log_metrics_no_raise_after_spillover(request, capsys, metric, namespace, service, fixture):
+    # GIVEN a handler using raise_on_empty_metrics
+    my_metrics = Metrics(service=service, namespace=namespace)
+    a_hundred = request.getfixturevalue(fixture)
+
+    @my_metrics.log_metrics(raise_on_empty_metrics=True)
+    def lambda_handler(evt, context):
+        for _metric in evt["metrics"]:
+            my_metrics.add_metric(**_metric)
+
+    # WHEN it adds exactly 100 metrics, so add_metric flushes all of them
+    # THEN it should not raise, and emit a single EMF object
+    lambda_handler({"metrics": a_hundred}, {})
+    assert len(capture_metrics_output_multiple_emf_objects(capsys)) == 1
+
+    # AND the next invocation should still raise when it adds no metrics
+    with pytest.raises(SchemaValidationError, match="Must contain at least one metric."):
+        lambda_handler({"metrics": []}, {})
+
+    # AND a 101st metric should still be flushed when the handler returns
+    lambda_handler({"metrics": [*a_hundred, metric]}, {})
+    _, last_output = capture_metrics_output_multiple_emf_objects(capsys)
+    assert last_output[metric["name"]] == [metric["value"]]
+
+
+def test_log_metrics_no_raise_after_spillover_in_another_instance(namespace, service, a_hundred_metrics):
+    # GIVEN two Metrics instances, which share the same metrics
+    my_metrics = Metrics(service=service, namespace=namespace)
+    another_metrics = Metrics(service=service, namespace=namespace)
+
+    @my_metrics.log_metrics(raise_on_empty_metrics=True)
+    def lambda_handler(evt, context):
+        for _metric in a_hundred_metrics:
+            another_metrics.add_metric(**_metric)
+
+    # WHEN the other instance adds exactly 100 metrics
+    # THEN it should not raise
+    lambda_handler({}, {})
+
+
+def test_ephemeral_metrics_spillover_is_isolated(namespace, service, a_hundred_metrics):
+    # GIVEN two EphemeralMetrics instances
+    my_metrics = EphemeralMetrics(service=service, namespace=namespace)
+    isolated_metrics = EphemeralMetrics(service=service, namespace=namespace)
+
+    # WHEN only one of them adds exactly 100 metrics
+    for _metric in a_hundred_metrics:
+        isolated_metrics.add_metric(**_metric)
+
+    # THEN flushing the other one should still raise
+    with pytest.raises(SchemaValidationError, match="Must contain at least one metric."):
+        my_metrics.flush_metrics(raise_on_empty_metrics=True)
+
+
+def test_log_metrics_no_warning_after_spillover(namespace, service, a_hundred_metrics):
+    # GIVEN a handler that adds exactly 100 metrics
+    my_metrics = Metrics(service=service, namespace=namespace)
+
+    @my_metrics.log_metrics
+    def lambda_handler(evt, context):
+        for _metric in a_hundred_metrics:
+            my_metrics.add_metric(**_metric)
+
+    # WHEN the handler returns
+    # THEN there is no warning about empty metrics
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        lambda_handler({}, {})
+
+
 def test_all_possible_metric_units(metric, dimension, namespace):
     # GIVEN we add a metric for each metric unit supported by CloudWatch
     # where metric unit as MetricUnit key e.g. "Seconds", "BytesPerSecond"
