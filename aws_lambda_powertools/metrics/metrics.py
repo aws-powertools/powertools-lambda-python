@@ -83,6 +83,7 @@ class Metrics:
     _dimensions: dict[str, str] = {}
     _metadata: dict[str, Any] = {}
     _default_dimensions: dict[str, Any] = {}
+    _flushed_metrics: set[str] = set()
 
     def __init__(
         self,
@@ -113,6 +114,7 @@ class Metrics:
                 default_dimensions=self._default_dimensions,
                 function_name=function_name,
             )
+            self.provider._flushed_metrics = self._flushed_metrics
         else:
             self.provider = provider
 
