@@ -924,6 +924,25 @@ def test_validate_time_condition_between_days_range_invalid_condition_type():
         ConditionsValidator.validate_condition_value(condition=condition, rule_name=rule_name)
 
 
+def test_validate_time_condition_between_days_range_empty_days():
+    # GIVEN a configuration with a SCHEDULE_BETWEEN_DAYS_OF_WEEK action
+    # key CURRENT_DAY_OF_WEEK and an empty DAYS list
+    condition = {
+        CONDITION_ACTION: RuleAction.SCHEDULE_BETWEEN_DAYS_OF_WEEK.value,
+        CONDITION_VALUE: {TimeValues.DAYS.value: []},
+        CONDITION_KEY: TimeKeys.CURRENT_DAY_OF_WEEK.value,
+    }
+    rule_name = "dummy"
+    match_str = f"condition with a CURRENT_DAY_OF_WEEK action must have a condition value dictionary with 'DAYS' and 'TIMEZONE' (optional) keys, rule={rule_name}"  # noqa: E501
+    # WHEN calling validate_condition
+    # THEN raise SchemaValidationError, since an empty DAYS list can never match
+    with pytest.raises(
+        SchemaValidationError,
+        match=re.escape(match_str),
+    ):
+        ConditionsValidator.validate_condition_value(condition=condition, rule_name=rule_name)
+
+
 @pytest.mark.parametrize(
     "cond_value",
     [
