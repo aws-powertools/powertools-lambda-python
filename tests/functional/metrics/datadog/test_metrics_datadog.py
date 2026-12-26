@@ -160,6 +160,22 @@ def test_datadog_with_invalid_metric_name():
         metrics.add_metric(name="1_item_sold", value="a", product="latte", order="online")
 
 
+def test_datadog_accepts_200_character_metric_name(capsys):
+    # GIVEN DatadogMetrics is initialized with flush_to_log
+    # AND a metric name of exactly 200 characters
+    metrics = DatadogMetrics(flush_to_log=True)
+    metric_name = "x" * 200
+
+    # WHEN we add the metric and flush it to the log
+    metrics.add_metric(name=metric_name, value=1)
+    metrics.flush_metrics()
+    logs = json.loads(capsys.readouterr().out.strip())
+
+    # THEN the emitted JSON preserves the full 200-character name
+    assert logs["m"] == metric_name
+    assert len(logs["m"]) == 200
+
+
 def test_datadog_raise_on_empty():
     # GIVEN DatadogMetrics is initialized
     metrics = DatadogMetrics()
