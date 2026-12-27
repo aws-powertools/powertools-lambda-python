@@ -8,8 +8,8 @@ from aws_lambda_powertools.utilities.idempotency import (
 persistence_layer = DynamoDBPersistenceLayer(table_name="IdempotencyTable")
 
 
-@idempotent(persistence_store=persistence_layer)
 @durable_execution
+@idempotent(persistence_store=persistence_layer)
 def handler(event: dict, context: DurableContext) -> str:
     # Protected against duplicate SQS/Kinesis/DynamoDB triggers
 

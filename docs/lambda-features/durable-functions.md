@@ -84,12 +84,12 @@ Metrics work with Durable Functions, but be aware that **metrics may be emitted 
 
 The `@idempotent` decorator integrates with Durable Functions and is **replay-aware**. It's useful for protecting the Lambda handler entry point, especially for Event Source Mapping (ESM) invocations like SQS, Kinesis, or DynamoDB Streams.
 
-```python hl_lines="8 15" title="Using Idempotency with Durable Functions"
+```python hl_lines="15 16" title="Using Idempotency with Durable Functions"
 --8<-- "examples/lambda_features/durable_functions/src/using_idempotency.py"
 ```
 
 ???+ warning "Decorator ordering matters"
-    The `@idempotent` decorator must be placed **above** `@durable_execution`. This ensures the idempotency check runs first, preventing duplicate executions before the durable workflow begins. Reversing the order would cause the durable execution to start before the idempotency check, defeating its purpose.
+    The `@idempotent` decorator must be placed **below** `@durable_execution`, as shown above. `@durable_execution` unwraps the durable invocation payload first, so `@idempotent` receives your event and the `DurableContext` it needs for replay-aware handling. Placing `@idempotent` above `@durable_execution` makes it hash the durable payload instead — including the execution ARN and checkpoint token, which differ on every execution — so duplicate events are never detected, and an `event_key_jmespath` pointing at a field of your event finds nothing.
 
 **When to use Powertools Idempotency:**
 
