@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import inspect
 from types import UnionType
 from typing import TYPE_CHECKING, Annotated, Any, Union, get_args, get_origin, get_type_hints
 
@@ -115,8 +117,25 @@ def _get_depends_from_annotation(annotation: Any) -> Depends | None:
 
 
 def _annotation_target(func: Callable[..., Any]) -> Callable[..., Any]:
-    """A class carries its dependency annotations on __init__, not on the class itself."""
-    return func.__init__ if isinstance(func, type) else func  # type: ignore[misc]
+    """Return the function that carries the parameter annotations of a dependency.
+
+    A class carries them on ``__init__`` and an object with ``__call__`` on that method.
+    """
+    if isinstance(func, type):
+        return func.__init__  # type: ignore[misc]
+    # Class-based decorators copy the annotations of the function they wrap onto the object itself
+    if inspect.isroutine(func) or hasattr(func, "__wrapped__"):
+        return func
+    return type(func).__call__
+
+
+def _get_parameter_hints(func: Callable[..., Any], *, include_extras: bool = False) -> dict[str, Any]:
+    """Return the type hints of a dependency, leaving out arguments a ``functools.partial`` already binds."""
+    if isinstance(func, functools.partial):
+        hints = _get_parameter_hints(func.func, include_extras=include_extras)
+        unbound = inspect.signature(func).parameters.keys() - func.keywords.keys()
+        return {name: hint for name, hint in hints.items() if name in unbound}
+    return get_type_hints(_annotation_target(func), include_extras=include_extras)
 
 
 def _has_depends(func: Callable[..., Any]) -> bool:
@@ -139,7 +158,7 @@ def build_dependency_tree(func: Callable[..., Any]) -> DependencyTree:
     annotations and recursively builds the tree — all without importing pydantic.
     """
     try:
-        hints = get_type_hints(_annotation_target(func), include_extras=True)
+        hints = _get_parameter_hints(func, include_extras=True)
     except Exception:
         return DependencyTree()
 
@@ -219,7 +238,7 @@ def solve_dependencies(
         # Inject Request if the dependency declares it
         if request is not None:
             try:
-                hints = get_type_hints(_annotation_target(use_fn))
+                hints = _get_parameter_hints(use_fn)
             except Exception:  # pragma: no cover - defensive for broken annotations
                 hints = {}
             for param_name, annotation in hints.items():
