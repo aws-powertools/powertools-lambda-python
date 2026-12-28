@@ -680,6 +680,34 @@ async def test_asgi_request_context_without_client_or_user_agent():
     assert body["user_agent"] == ""
 
 
+@pytest.mark.asyncio
+async def test_asgi_lambda_context_memory_limit_is_str():
+    # GIVEN an app with a route that reads the Lambda context
+    app = HttpResolverLocal()
+
+    @app.get("/memory")
+    def memory():
+        return {"memory_limit_in_mb": app.lambda_context.memory_limit_in_mb}
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/memory",
+        "query_string": b"",
+        "headers": [],
+    }
+
+    receive = make_asgi_receive()
+    send, captured = make_asgi_send()
+
+    # WHEN called via ASGI interface
+    await app(scope, receive, send)
+
+    # THEN memory_limit_in_mb is a string, as the Lambda runtime provides it
+    assert captured["status_code"] == 200
+    assert json.loads(captured["body"]) == {"memory_limit_in_mb": "128"}
+
+
 # =============================================================================
 # Async Handler Tests
 # =============================================================================

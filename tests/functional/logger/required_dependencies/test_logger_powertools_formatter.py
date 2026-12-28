@@ -452,6 +452,34 @@ def test_logger_logs_stack_trace_with_formatter_default_value(service_name, stdo
     assert "stack_trace" in log
 
 
+def test_logger_logs_stack_info_when_requested(service_name, stdout):
+    # GIVEN a Logger instance
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN logging with stack_info=True
+    def charge():
+        logger.info("charging", stack_info=True)
+
+    charge()
+
+    # THEN the call stack is included under "stack_info", as the standard library prints it
+    log = capture_logging_output(stdout)[0]
+    assert log["stack_info"].startswith("Stack (most recent call last):")
+    assert "in charge" in log["stack_info"]
+
+
+def test_logger_omits_stack_info_by_default(service_name, stdout):
+    # GIVEN a Logger instance
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN logging without stack_info
+    logger.info("charging")
+
+    # THEN no "stack_info" key is added
+    log = capture_logging_output(stdout)[0]
+    assert "stack_info" not in log
+
+
 def test_logger_logs_stack_trace_with_formatter_non_default_value(service_name, stdout):
     # GIVEN a Logger instance with serialize_stacktrace = False
     logger = Logger(

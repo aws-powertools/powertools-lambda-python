@@ -994,6 +994,10 @@ def lambda_handler(event: dict, context: LambdaContext):
     metrics.add_metric(name="SuccessfulBooking", value=1, timestamp=int(time.time()))
 ```
 
+> **Note: Note: Non-finite values**
+
+Datadog only accepts finite numbers. `add_metric` skips a `NaN` or infinite value and emits a `PowertoolsUserWarning`.
+
 > **Warning: Warning: Do not create metrics outside the handler**
 
 Metrics added in the global scope will only be added during cold start. Disregard if you that's the intended behavior.

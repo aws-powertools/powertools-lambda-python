@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from decimal import Clamped, Context, Decimal, Inexact, Overflow, Rounded, Underflow
 from typing import TYPE_CHECKING, Any
 
@@ -95,7 +96,10 @@ class TypeDeserializer:
     def _deserialize_s(self, value: str) -> str:
         return value
 
-    def _deserialize_b(self, value: bytes) -> bytes:
+    def _deserialize_b(self, value: str | bytes) -> bytes:
+        # Lambda delivers DynamoDB stream records as JSON, where binary values are base64 strings
+        if isinstance(value, str):
+            return base64.b64decode(value)
         return value
 
     def _deserialize_ns(self, value: Sequence[str]) -> set[Decimal]:
@@ -104,7 +108,7 @@ class TypeDeserializer:
     def _deserialize_ss(self, value: Sequence[str]) -> set[str]:
         return set(map(self._deserialize_s, value))
 
-    def _deserialize_bs(self, value: Sequence[bytes]) -> set[bytes]:
+    def _deserialize_bs(self, value: Sequence[str | bytes]) -> set[bytes]:
         return set(map(self._deserialize_b, value))
 
     def _deserialize_l(self, value: Sequence[dict]) -> Sequence[Any]:

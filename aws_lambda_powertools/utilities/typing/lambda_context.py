@@ -30,7 +30,7 @@ class LambdaContext:
     _function_name: str
     _function_version: str
     _invoked_function_arn: str
-    _memory_limit_in_mb: int
+    _memory_limit_in_mb: str
     _aws_request_id: str
     _log_group_name: str
     _log_stream_name: str
@@ -55,7 +55,7 @@ class LambdaContext:
         return self._invoked_function_arn
 
     @property
-    def memory_limit_in_mb(self) -> int:
+    def memory_limit_in_mb(self) -> str:
         """The amount of memory that's allocated for the function."""
         return self._memory_limit_in_mb
 

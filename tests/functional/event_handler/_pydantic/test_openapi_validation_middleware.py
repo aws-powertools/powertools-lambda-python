@@ -3992,6 +3992,81 @@ def test_multipart_extract_header_param_does_not_match_inside_filename():
     assert _extract_header_param(header, "filename") == "a.txt"
 
 
+@pytest.mark.parametrize(
+    "file_disposition, text_disposition",
+    [
+        ("form-data; name=file_data; filename=a.txt", "form-data; name=description"),
+        ("form-data; filename=a.txt; name=file_data", "form-data;name=description"),
+        ('form-data; name=file_data; filename="a.txt"', 'form-data; name="description"'),
+    ],
+)
+def test_multipart_unquoted_content_disposition_params(gw_event, file_disposition, text_disposition):
+    """Test that unquoted (token) Content-Disposition parameter values are parsed (RFC 7578, RFC 2183)."""
+    from aws_lambda_powertools.event_handler.openapi.params import File, Form, UploadFile
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(
+        file_data: Annotated[UploadFile, File()],
+        description: Annotated[str, Form()],
+    ):
+        return {"filename": file_data.filename, "size": len(file_data), "description": description}
+
+    boundary = "----TestBoundary"
+    raw = (
+        f"--{boundary}\r\n"
+        f"Content-Disposition: {file_disposition}\r\n"
+        f"\r\n"
+        f"hello\r\n"
+        f"--{boundary}\r\n"
+        f"Content-Disposition: {text_disposition}\r\n"
+        f"\r\n"
+        f"a note\r\n"
+        f"--{boundary}--\r\n"
+    ).encode()
+
+    gw_event["httpMethod"] = "POST"
+    gw_event["path"] = "/upload"
+    gw_event["headers"]["content-type"] = f"multipart/form-data; boundary={boundary}"
+    gw_event["body"] = base64.b64encode(raw).decode()
+    gw_event["isBase64Encoded"] = True
+
+    result = app(gw_event, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"filename": "a.txt", "size": 5, "description": "a note"}
+
+
+@pytest.mark.parametrize("boundary_param", ["Boundary", "BOUNDARY"])
+def test_multipart_boundary_parameter_name_is_case_insensitive(gw_event, boundary_param):
+    """Test that the boundary parameter name is matched case-insensitively (RFC 2045)."""
+    from aws_lambda_powertools.event_handler.openapi.params import File
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[bytes, File()]):
+        return {"size": len(file_data)}
+
+    boundary = "----TestBoundary"
+    body, _ = _build_multipart_body(
+        [
+            {"name": "file_data", "value": b"hello", "filename": "test.txt"},
+        ],
+        boundary=boundary,
+    )
+
+    gw_event["httpMethod"] = "POST"
+    gw_event["path"] = "/upload"
+    gw_event["headers"]["content-type"] = f"multipart/form-data; {boundary_param}={boundary}"
+    gw_event["body"] = body
+    gw_event["isBase64Encoded"] = True
+
+    result = app(gw_event, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"size": 5}
+
+
 def test_json_array_for_model_body_returns_422(gw_event):
     """Test that a JSON array sent to a parameter declared as an object is rejected."""
     app = APIGatewayRestResolver(enable_validation=True)
@@ -4762,3 +4837,160 @@ def test_validate_path_param_alias_matches_route_template(gw_event):
     assert json.loads(invalid_result["body"])["detail"][0]["loc"] == ["path", "userId"]
     parameters = app.get_openapi_schema().paths["/users/{userId}"].get.parameters
     assert [p.name for p in parameters] == ["userId"]
+
+
+# --- file parts are validated against the declared type (#9021) ----------------------------------------------------
+
+
+def _post_multipart(app, gw_event, path, fields):
+    body, content_type = _build_multipart_body(fields)
+    gw_event["httpMethod"] = "POST"
+    gw_event["path"] = path
+    gw_event["headers"]["content-type"] = content_type
+    gw_event["body"] = body
+    gw_event["isBase64Encoded"] = True
+    return app(gw_event, {})
+
+
+def test_multipart_file_part_sent_to_str_form_field_is_rejected(gw_event):
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/slug")
+    def slug(name: Annotated[str, Form(pattern="^[a-z]+$", max_length=8)]):
+        return {"type": type(name).__name__}
+
+    # the same value without a filename is a plain form field and fails the pattern
+    result = _post_multipart(app, gw_event, "/slug", [{"name": "name", "value": "NOT-a-slug"}])
+    assert result["statusCode"] == 422
+
+    # with a filename it used to reach the handler as UploadFile, skipping the pattern and the type
+    result = _post_multipart(app, gw_event, "/slug", [{"name": "name", "value": "NOT-a-slug", "filename": "x"}])
+    assert result["statusCode"] == 422
+    assert json.loads(result["body"])["detail"][0]["loc"] == ["body", "name"]
+
+
+def test_multipart_file_part_sent_to_int_form_field_is_rejected(gw_event):
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/num")
+    def num(n: Annotated[int, Form(gt=0)]):
+        return {"type": type(n).__name__}
+
+    result = _post_multipart(app, gw_event, "/num", [{"name": "n", "value": "-5", "filename": "x"}])
+    assert result["statusCode"] == 422
+    assert json.loads(result["body"])["detail"][0]["loc"] == ["body", "n"]
+
+
+def test_multipart_file_part_sent_to_literal_form_field_is_rejected(gw_event):
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/role")
+    def role(role: Annotated[Literal["viewer", "editor"], Form()]):
+        return {"role": role}
+
+    result = _post_multipart(app, gw_event, "/role", [{"name": "role", "value": "admin", "filename": "x"}])
+    assert result["statusCode"] == 422
+
+
+def test_multipart_file_part_sent_to_embedded_body_field_is_rejected(gw_event):
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/embed")
+    def embed(name: Annotated[str, Body(embed=True, pattern="^[a-z]+$")]):
+        return {"type": type(name).__name__}
+
+    result = _post_multipart(app, gw_event, "/embed", [{"name": "name", "value": "NOT-a-slug", "filename": "x"}])
+    assert result["statusCode"] == 422
+
+
+def test_upload_file_max_length_is_enforced(gw_event):
+    from aws_lambda_powertools.event_handler.openapi.params import File, UploadFile
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[UploadFile, File(max_length=4)]):
+        return {"size": len(file_data.content)}
+
+    result = _post_multipart(app, gw_event, "/upload", [{"name": "file_data", "value": b"A" * 20, "filename": "a.bin"}])
+    assert result["statusCode"] == 422
+    detail = json.loads(result["body"])["detail"][0]
+    assert detail["loc"] == ["body", "file_data"]
+    assert detail["type"] == "too_long"
+
+    result = _post_multipart(app, gw_event, "/upload", [{"name": "file_data", "value": b"AAAA", "filename": "a.bin"}])
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"size": 4}
+
+
+def test_upload_file_min_length_is_enforced(gw_event):
+    from aws_lambda_powertools.event_handler.openapi.params import File, UploadFile
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[UploadFile, File(min_length=10)]):
+        return {"size": len(file_data.content)}
+
+    result = _post_multipart(app, gw_event, "/upload", [{"name": "file_data", "value": b"short", "filename": "a.bin"}])
+    assert result["statusCode"] == 422
+    assert json.loads(result["body"])["detail"][0]["type"] == "too_short"
+
+
+def test_upload_file_still_accepted_by_upload_file_field(gw_event):
+    from aws_lambda_powertools.event_handler.openapi.params import File, UploadFile
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[UploadFile, File()], title: Annotated[str, Form(max_length=20)]):
+        return {"filename": file_data.filename, "size": len(file_data), "title": title}
+
+    result = _post_multipart(
+        app,
+        gw_event,
+        "/upload",
+        [
+            {"name": "file_data", "value": b"hello", "filename": "notes.txt", "content_type": "text/plain"},
+            {"name": "title", "value": "my notes"},
+        ],
+    )
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"filename": "notes.txt", "size": 5, "title": "my notes"}
+
+
+def test_optional_upload_file_field(gw_event):
+    from aws_lambda_powertools.event_handler.openapi.params import File, UploadFile
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[UploadFile | None, File()] = None, title: Annotated[str, Form()] = ""):
+        return {"has_file": file_data is not None, "title": title}
+
+    result = _post_multipart(app, gw_event, "/upload", [{"name": "title", "value": "no file"}])
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"has_file": False, "title": "no file"}
+
+    result = _post_multipart(
+        app,
+        gw_event,
+        "/upload",
+        [{"name": "title", "value": "with file"}, {"name": "file_data", "value": b"x", "filename": "a.bin"}],
+    )
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"has_file": True, "title": "with file"}
+
+
+def test_optional_bytes_file_field_receives_the_content(gw_event):
+    from aws_lambda_powertools.event_handler.openapi.params import File
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[bytes | None, File()] = None):
+        return {"type": type(file_data).__name__, "size": len(file_data or b"")}
+
+    result = _post_multipart(app, gw_event, "/upload", [{"name": "file_data", "value": b"hello", "filename": "a.bin"}])
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"type": "bytes", "size": 5}

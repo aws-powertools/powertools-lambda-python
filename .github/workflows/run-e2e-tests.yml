@@ -11,25 +11,25 @@ name: Run end-to-end tests
 #
 # see MAINTAINERS.md#internals for full details on mechanics.
 #
-# Always triggered on new PR merge.
+# Runs nightly on `develop`, and on demand: either on the branch you dispatch it from, or against a pull
+# request by passing its number. It no longer runs on every push to `develop`: each run deploys dozens of
+# stacks, and back-to-back pushes used to cancel each other mid-deploy and leave them behind.
+#
+# Running a pull request's code with the test account credentials is a deliberate, manual decision by a
+# maintainer every time, which is why there is no pull_request_target trigger here.
 
 on:
   workflow_dispatch:
+    inputs:
+      pr_number:
+        description: "Pull request number to test (leave empty to test the branch you dispatch from)"
+        type: string
+        required: false
+        default: ""
 
-  push:
-    branches:
-      - develop
-      - v3
-    paths:
-      - "aws_lambda_powertools/**"
-      - "tests/e2e/**"
-      - "pyproject.toml"
-      - "uv.lock"
-      - "mypy.ini"
-      - "parallel_run_e2e.py"
-
-# Maintenance: Add support for triggering on `run-e2e` label
-# and enforce repo origin to prevent abuse
+  schedule:
+    # nightly on develop, 03:00 UTC
+    - cron: "0 3 * * *"
 
 env:
   AWS_DEFAULT_REGION: us-east-1
@@ -48,13 +48,17 @@ jobs:
     strategy:
       fail-fast: false # needed so if a version fails, the others will still be able to complete and cleanup
       matrix:
-        version: ["3.10", "3.11", "3.12","3.13","3.14"]
+        version: ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
     if: ${{ github.actor != 'dependabot[bot]' && github.repository == 'aws-powertools/powertools-lambda-python' }}
     steps:
       - name: "Checkout"
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          # a maintainer asked for a specific pull request; otherwise the ref the workflow was dispatched or scheduled on
+          ref: ${{ inputs.pr_number != '' && format('refs/pull/{0}/head', inputs.pr_number) || github.sha }}
+          persist-credentials: false
       - name: Set up uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.12.19"
           enable-cache: true
@@ -64,7 +68,7 @@ jobs:
           python-version: ${{ matrix.version }}
           architecture: "x64"
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "20.10.0"
       - name: Install CDK CLI
@@ -74,7 +78,7 @@ jobs:
       - name: Install dependencies
         run: make dev-quality-code
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_TEST_ROLE_ARN }}
           aws-region: ${{ env.AWS_DEFAULT_REGION }}

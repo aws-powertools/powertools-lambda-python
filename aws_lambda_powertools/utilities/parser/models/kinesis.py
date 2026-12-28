@@ -8,6 +8,7 @@ from aws_lambda_powertools.shared.functions import base64_decode
 from aws_lambda_powertools.utilities.parser.models.cloudwatch import (
     CloudWatchLogsDecode,
 )
+from aws_lambda_powertools.utilities.parser.models.tumbling_window import TumblingWindowEventModel
 
 
 class KinesisDataStreamRecordPayload(BaseModel):
@@ -75,7 +76,7 @@ class KinesisDataStreamRecord(BaseModel):
         return json.loads(zlib.decompress(self.kinesis.data, zlib.MAX_WBITS | 32))
 
 
-class KinesisDataStreamModel(BaseModel):
+class KinesisDataStreamModel(TumblingWindowEventModel):
     Records: list[KinesisDataStreamRecord] = Field(
         description="A list of Kinesis Data Stream records that triggered the Lambda function.",
         examples=[[]],

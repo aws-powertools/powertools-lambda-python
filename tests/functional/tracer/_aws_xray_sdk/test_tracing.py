@@ -5,6 +5,7 @@ import contextlib
 import pytest
 
 from aws_lambda_powertools import Tracer
+from aws_lambda_powertools.warnings import PowertoolsUserWarning
 
 
 @pytest.fixture
@@ -228,3 +229,56 @@ def test_tracer_yield_with_capture():
     result = handler({}, {})
     assert "testresult" in result
     assert "testresult2" in result
+
+
+@pytest.mark.parametrize("value", ["", "enabled", "true "])
+def test_tracer_disabled_env_var_unparsable_falls_back_to_default(monkeypatch, service_name, value):
+    # GIVEN POWERTOOLS_TRACE_DISABLED has an empty or unparsable value
+    monkeypatch.setenv("POWERTOOLS_TRACE_DISABLED", value)
+
+    # WHEN Tracer is initialized
+    # THEN it should warn naming the variable instead of raising ValueError
+    with pytest.warns(PowertoolsUserWarning, match="POWERTOOLS_TRACE_DISABLED"):
+        tracer = Tracer(service=service_name)
+
+    assert tracer.service == service_name
+
+
+@pytest.mark.parametrize("env_var", ["POWERTOOLS_TRACER_CAPTURE_RESPONSE", "POWERTOOLS_TRACER_CAPTURE_ERROR"])
+def test_tracer_capture_env_var_unparsable_falls_back_to_default(monkeypatch, dummy_response, env_var):
+    # GIVEN a tracer capture env var has an empty value
+    monkeypatch.setenv(env_var, "")
+    tracer = Tracer(disabled=True)
+
+    # WHEN the handler and method decorators are applied
+    # THEN they should warn naming the variable instead of raising ValueError
+    with pytest.warns(PowertoolsUserWarning, match=env_var):
+
+        @tracer.capture_lambda_handler
+        def handler(event, context):
+            return dummy_response
+
+    with pytest.warns(PowertoolsUserWarning, match=env_var):
+
+        @tracer.capture_method
+        def greeting():
+            return dummy_response
+
+    assert handler({}, {}) == dummy_response
+    assert greeting() == dummy_response
+
+
+def test_tracer_capture_explicit_choice_ignores_unparsable_env_var(monkeypatch, recwarn):
+    # GIVEN tracer capture env vars have unparsable values
+    monkeypatch.setenv("POWERTOOLS_TRACER_CAPTURE_RESPONSE", "")
+    monkeypatch.setenv("POWERTOOLS_TRACER_CAPTURE_ERROR", "")
+    tracer = Tracer(disabled=True)
+
+    # WHEN capture options are passed explicitly
+    @tracer.capture_lambda_handler(capture_response=False, capture_error=False)
+    def handler(event, context):
+        return True
+
+    # THEN the env vars should not be read
+    assert handler({}, {}) is True
+    assert not [w for w in recwarn if issubclass(w.category, PowertoolsUserWarning)]

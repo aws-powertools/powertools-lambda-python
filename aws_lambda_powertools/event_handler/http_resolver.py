@@ -213,7 +213,7 @@ class MockLambdaContext:
     """Minimal Lambda context for HTTP adapter."""
 
     function_name = "http-resolver"
-    memory_limit_in_mb = 128
+    memory_limit_in_mb = "128"
     invoked_function_arn = "arn:aws:lambda:local:000000000000:function:http-resolver"
     aws_request_id = "local-request-id"
     log_group_name = "/aws/lambda/http-resolver"

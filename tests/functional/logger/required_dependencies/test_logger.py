@@ -27,6 +27,7 @@ from aws_lambda_powertools.logging.formatter import (
 )
 from aws_lambda_powertools.shared import constants
 from aws_lambda_powertools.utilities.data_classes import S3Event, event_source
+from aws_lambda_powertools.warnings import PowertoolsUserWarning
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
@@ -238,6 +239,62 @@ def test_setup_sampling_rate_env_var_with_percent_and_recalculate_manual_method(
     )
 
 
+def test_refresh_sample_rate_calculation_preserves_explicit_level(stdout, service_name):
+    # GIVEN the Logger has a level set after construction, with sampling disabled
+    logger = Logger(service=service_name, level="INFO", sampling_rate=0.0, stream=stdout)
+    logger.setLevel("WARNING")
+
+    # WHEN the sampling calculation is refreshed
+    logger.refresh_sample_rate_calculation()
+
+    # THEN the explicitly configured level remains unchanged
+    assert logger.log_level == logging.WARNING
+
+
+def test_refresh_sample_rate_calculation_restores_explicit_level_after_sampling(monkeypatch, stdout, service_name):
+    # GIVEN the Logger has an explicit baseline and sampling can select and skip an invocation
+    logger = Logger(service=service_name, level="INFO", sampling_rate=0.5, stream=stdout)
+    logger.setLevel("WARNING")
+    sample_results = iter((0.0, 1.0))
+    monkeypatch.setattr(random, "random", lambda: next(sample_results))
+
+    # WHEN one invocation is sampled and the next is not
+    logger.refresh_sample_rate_calculation()
+    sampled_level = logger.log_level
+    logger.refresh_sample_rate_calculation()
+
+    # THEN sampling temporarily lowers the level and the next refresh restores the baseline
+    assert sampled_level == logging.DEBUG
+    assert logger.log_level == logging.WARNING
+
+
+def test_refresh_sample_rate_calculation_ignores_invalid_set_level(stdout, service_name):
+    # GIVEN the Logger is configured with a valid level
+    logger = Logger(service=service_name, level="INFO", sampling_rate=0.0, stream=stdout)
+
+    # WHEN setLevel is called with an invalid level name
+    with pytest.raises(ValueError, match="Unknown level: 'VERBOSE'"):
+        logger.setLevel("VERBOSE")
+
+    # THEN refreshing sampling does not raise and preserves the previous level
+    logger.refresh_sample_rate_calculation()
+    assert logger.log_level == logging.INFO
+
+
+def test_refresh_sample_rate_calculation_shares_explicit_level_across_same_service_loggers(stdout, service_name):
+    # GIVEN two Logger instances sharing the same service
+    app_logger = Logger(service=service_name, level="INFO", sampling_rate=0.0, stream=stdout)
+    shared_logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN the second logger updates the level
+    shared_logger.setLevel("WARNING")
+
+    # THEN refreshing sampling on the first logger preserves the updated level
+    app_logger.refresh_sample_rate_calculation()
+    assert app_logger.log_level == logging.WARNING
+    assert shared_logger.log_level == logging.WARNING
+
+
 def test_inject_lambda_context(lambda_context, stdout, service_name):
     # GIVEN Logger is initialized
     logger = Logger(service=service_name, stream=stdout)
@@ -321,6 +378,70 @@ def test_inject_lambda_context_log_no_request_by_default(
     # THEN logger should not log event received by lambda handler
     log = capture_logging_output(stdout)
     assert log["message"] != lambda_event
+
+
+@pytest.mark.parametrize("value", ["", "true "])
+def test_inject_lambda_context_log_event_env_var_unparsable_falls_back_to_default(
+    monkeypatch,
+    lambda_context,
+    stdout,
+    lambda_event,
+    service_name,
+    value,
+):
+    # GIVEN POWERTOOLS_LOGGER_LOG_EVENT has an empty or unparsable value
+    monkeypatch.setenv("POWERTOOLS_LOGGER_LOG_EVENT", value)
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN a lambda function is decorated with logger
+    # THEN it should warn naming the variable instead of raising ValueError
+    with pytest.warns(PowertoolsUserWarning, match="POWERTOOLS_LOGGER_LOG_EVENT"):
+
+        @logger.inject_lambda_context
+        def handler(event, context):
+            logger.info("Hello")
+
+    handler(lambda_event, lambda_context)
+
+    # THEN logger should fall back to not logging the event
+    log = capture_logging_output(stdout)
+    assert log["message"] == "Hello"
+
+
+def test_inject_lambda_context_log_event_explicit_choice_ignores_unparsable_env_var(
+    monkeypatch,
+    lambda_context,
+    stdout,
+    lambda_event,
+    service_name,
+):
+    # GIVEN POWERTOOLS_LOGGER_LOG_EVENT has an unparsable value
+    monkeypatch.setenv("POWERTOOLS_LOGGER_LOG_EVENT", "")
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN log_event is passed explicitly
+    @logger.inject_lambda_context(log_event=True)
+    def handler(event, context):
+        logger.info("Hello")
+
+    handler(lambda_event, lambda_context)
+
+    # THEN the explicit choice should win
+    logged_event, _ = capture_multiple_logging_statements_output(stdout)
+    assert logged_event["message"] == lambda_event
+
+
+def test_logger_log_deduplication_env_var_unparsable_falls_back_to_default(monkeypatch, stdout, service_name):
+    # GIVEN POWERTOOLS_LOG_DEDUPLICATION_DISABLED has an empty value
+    monkeypatch.setenv(constants.LOGGER_LOG_DEDUPLICATION_ENV, "")
+
+    # WHEN Logger is initialized
+    # THEN it should warn naming the variable instead of raising ValueError
+    with pytest.warns(PowertoolsUserWarning, match=constants.LOGGER_LOG_DEDUPLICATION_ENV):
+        logger = Logger(service=service_name, stream=stdout)
+
+    logger.info("Hello")
+    assert capture_logging_output(stdout)["message"] == "Hello"
 
 
 def test_inject_lambda_cold_start(lambda_context, stdout, service_name):
@@ -612,6 +733,19 @@ def test_logger_arbitrary_fields_as_kwargs(stdout, service_name):
 
     # THEN second log should not have request_id in the root structure
     assert "request_id" not in no_extra_fields_log
+
+
+def test_logger_level_as_arbitrary_kwarg(stdout, service_name):
+    # GIVEN Logger is initialized
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN `level` is passed as an arbitrary field in a log message
+    logger.info("order placed", level="gold")
+
+    # THEN the message is logged at INFO, since `level` is a reserved key
+    log = capture_logging_output(stdout)
+    assert log["level"] == "INFO"
+    assert log["message"] == "order placed"
 
 
 def test_logger_log_twice_when_log_filter_isnt_present_and_root_logger_is_setup(monkeypatch, stdout, service_name):

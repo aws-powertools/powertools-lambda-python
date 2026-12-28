@@ -30,7 +30,8 @@ class PydanticSerializer(BaseIdempotencyModelSerializer):
 
     def to_dict(self, data: BaseModel) -> dict:
         # The result is stored as JSON, so dump JSON-compatible values; from_dict validates them back into the model.
-        return data.model_dump(mode="json")
+        # Dump with aliases so the stored dict is what model_validate() accepts for models with field aliases.
+        return data.model_dump(mode="json", by_alias=True)
 
     def from_dict(self, data: dict) -> BaseModel:
         return self.__model.model_validate(data)

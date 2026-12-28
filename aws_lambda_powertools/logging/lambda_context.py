@@ -11,8 +11,8 @@ class LambdaContextModel:
     function_name: str
         Lambda function name, by default "UNDEFINED"
         e.g. "test"
-    function_memory_size: int
-        Lambda function memory in MB, by default 128
+    function_memory_size: str
+        Lambda function memory in MB, by default "128"
     function_arn: str
         Lambda function ARN, by default "UNDEFINED"
         e.g. "arn:aws:lambda:eu-west-1:809313241:function:test"
@@ -24,7 +24,7 @@ class LambdaContextModel:
     def __init__(
         self,
         function_name: str = "UNDEFINED",
-        function_memory_size: int = 128,
+        function_memory_size: str = "128",
         function_arn: str = "UNDEFINED",
         function_request_id: str = "UNDEFINED",
     ):

@@ -204,6 +204,8 @@ class LambdaPowertoolsFormatter(BasePowertoolsFormatter):
         if self.serialize_stacktrace:
             # Generate the traceback from the traceback library
             formatted_log["stack_trace"] = self._serialize_stacktrace(log_record=record)
+        # Set only when the caller passes stack_info=True; None is stripped below
+        formatted_log["stack_info"] = formatted_log.get("stack_info", record.stack_info)
         formatted_log["xray_trace_id"] = self._get_latest_trace_id()
         formatted_log = self._strip_none_records(records=formatted_log)
 

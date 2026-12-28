@@ -1,0 +1,9 @@
+{
+    "level": "INFO",
+    "location": "charge_customer:8",
+    "message": "Charging customer",
+    "timestamp": "2026-12-02 14:18:49,255+0000",
+    "service": "service_undefined",
+    "order_id": "ord-123",
+    "stack_info": "Stack (most recent call last):\n  File \"/var/task/app.py\", line 12, in lambda_handler\n    charge_customer(order_id=event[\"order_id\"])\n  File \"/var/task/app.py\", line 8, in charge_customer\n    logger.info(\"Charging customer\", order_id=order_id, stack_info=True)"
+}

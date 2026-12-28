@@ -97,6 +97,9 @@ class CaseInsensitiveDict(dict):
             other = CaseInsensitiveDict(other)
         return super().__eq__(other)
 
+    def __ne__(self, other):
+        return not self.__eq__(other)
+
     def __getitem__(self, k):
         return super().__getitem__(k.lower())
 
