@@ -1975,3 +1975,23 @@ def test_logger_with_durable_context(lambda_context, durable_context, stdout, se
     log = capture_logging_output(stdout)
     assert log["function_name"] == lambda_context.function_name
     assert log["function_request_id"] == lambda_context.aws_request_id
+
+
+@pytest.mark.parametrize(
+    "message,expected",
+    [
+        ('{"order": 1}', {"order": 1}),
+        (' \t\r\n["a"]', ["a"]),
+        ("order received", "order received"),
+        ("  {not json", "  {not json"),
+        ("123", "123"),
+        ("", ""),
+        ('\ufeff{"order": 1}', '\ufeff{"order": 1}'),
+    ],
+)
+def test_logger_decodes_only_json_objects_and_arrays(stdout, service_name, message, expected):
+    logger = Logger(service=service_name, stream=stdout)
+
+    logger.info(message)
+
+    assert capture_logging_output(stdout)["message"] == expected
