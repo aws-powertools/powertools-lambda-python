@@ -1180,3 +1180,29 @@ def test_idempotent_function_does_not_store_response_with_colliding_keys(lambda_
 
     # AND the in progress record is cleared so a retry can run the function again
     assert not client.cache
+
+
+def test_idempotent_handler_runs_once_when_nested_idempotent_call_has_inconsistent_state(lambda_context):
+    # GIVEN a nested idempotent function whose store keeps returning inconsistent results
+    inner_client = MockRedis(host="localhost", port="63005")
+    inner_client.set = mock.Mock(return_value=None)
+    inner_client.get = mock.Mock(return_value=None)
+    inner_layer = CachePersistenceLayer(client=inner_client)
+    outer_layer = CachePersistenceLayer(client=MockRedis(host="localhost", port="63005"))
+    execution_count = 0
+
+    @idempotent_function(data_keyword_argument="order", persistence_store=inner_layer)
+    def reserve_stock(order): ...
+
+    @idempotent(persistence_store=outer_layer)
+    def lambda_handler(event, context):
+        nonlocal execution_count
+        execution_count += 1
+        reserve_stock(order=event)
+
+    # WHEN the nested call gives up and raises
+    with pytest.raises(IdempotencyInconsistentStateError):
+        lambda_handler({"id": 1}, lambda_context)
+
+    # THEN the outer handler must not run again within the same invocation
+    assert execution_count == 1
