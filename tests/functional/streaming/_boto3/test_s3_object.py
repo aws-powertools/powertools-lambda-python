@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import gzip
 import io
 from csv import DictReader
@@ -179,6 +180,24 @@ def test_csv_transform_keeps_options_when_reused(s3_client, s3_client_stub):
         assert rows == [{"name": "café", "city": "Zürich"}]
 
     assert transform.transform_options == {"encoding": "latin-1", "delimiter": ";"}
+
+
+def test_csv_reader_leaves_the_s3_object_open_after_it_is_garbage_collected(s3_client, s3_client_stub):
+    # GIVEN a CSV object and an open reader over it
+    payload = b"id,name\n1,Ana\n2,Ben\n"
+    _stub_get_object(s3_client_stub, payload)
+    obj = S3Object(bucket="bucket", key="key", boto3_client=s3_client)
+    reader = obj.transform(CsvTransform())
+    assert next(reader) == {"id": "1", "name": "Ana"}
+
+    # WHEN the reader is garbage collected
+    del reader
+    gc.collect()
+
+    # THEN the object it was reading from is still open and can be read again
+    _stub_get_object(s3_client_stub, payload)
+    obj.seek(0)
+    assert obj.read() == payload
 
 
 def test_csv_transform_keeps_line_breaks_inside_quoted_fields(s3_client, s3_client_stub):
