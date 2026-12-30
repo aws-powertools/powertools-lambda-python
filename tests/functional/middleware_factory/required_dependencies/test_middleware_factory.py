@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 from typing import TYPE_CHECKING
 
@@ -115,3 +116,28 @@ def test_factory_middleware_exception_propagation(say_bye_middleware, say_hi_mid
 
     with pytest.raises(CustomMiddlewareException):
         lambda_handler({}, {})
+
+
+class _Handler:
+    def __call__(self, event, context):
+        return {"handler": "instance"}
+
+    def handle(self, event, context):
+        return {"handler": "bound method"}
+
+
+@pytest.mark.parametrize(
+    "handler",
+    [
+        pytest.param(_Handler().handle, id="bound_method"),
+        pytest.param(_Handler(), id="callable_instance"),
+        pytest.param(functools.partial(lambda event, context, name: {"handler": name}, name="partial"), id="partial"),
+    ],
+)
+def test_factory_decorator_accepts_any_callable_handler(say_hi_middleware, handler):
+    # GIVEN a handler that is callable but not a plain function, e.g. app.resolve
+    # WHEN a middleware wraps it
+    wrapped = say_hi_middleware(handler)
+
+    # THEN the middleware runs the handler like any other
+    assert wrapped({}, {}) == handler({}, {})

@@ -116,13 +116,13 @@ class IdempotencyHandler:
         self.key_prefix = key_prefix
         self._function_called = False
 
-        persistence_store.configure(
+        # Bind a copy of the layer to this function, so a layer shared with other
+        # functions cannot have its function_name overwritten mid-call (see #8971).
+        self.persistence_store = persistence_store._copy_for_function(
             config=config,
             function_name=f"{self.function.__module__}.{self.function.__qualname__}",
             key_prefix=self.key_prefix,
         )
-
-        self.persistence_store = persistence_store
 
     def handle(self, is_replay: bool = False) -> Any:
         """
