@@ -206,11 +206,13 @@ class BaseProvider(ABC):
         def decorate(event, context, *args, **kwargs):
             try:
                 response = lambda_handler(event, context, *args, **kwargs)
-                if capture_cold_start_metric:
-                    unwrapped_context = context.lambda_context if is_durable_context(context) else context
-                    self._add_cold_start_metric(context=unwrapped_context)
             finally:
-                self.flush_metrics(raise_on_empty_metrics=raise_on_empty_metrics)
+                try:
+                    if capture_cold_start_metric:
+                        unwrapped_context = context.lambda_context if is_durable_context(context) else context
+                        self._add_cold_start_metric(context=unwrapped_context)
+                finally:
+                    self.flush_metrics(raise_on_empty_metrics=raise_on_empty_metrics)
 
             return response
 
