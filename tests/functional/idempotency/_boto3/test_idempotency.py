@@ -390,6 +390,7 @@ def test_idempotent_lambda_exception(
     stubber.deactivate()
 
 
+@pytest.mark.parametrize("record_source", ["put_item", "get_item"])
 @pytest.mark.parametrize(
     "idempotency_config",
     [
@@ -406,6 +407,7 @@ def test_idempotent_lambda_already_completed_with_validation_bad_payload(
     hashed_idempotency_key,
     hashed_validation_key,
     lambda_context,
+    record_source: str,
 ):
     """
     Test idempotent decorator where event with matching event key has already been successfully processed
@@ -423,7 +425,18 @@ def test_idempotent_lambda_already_completed_with_validation_bad_payload(
             "validation": {"S": hashed_validation_key},
         },
     }
-    stubber.add_client_error("put_item", "ConditionalCheckFailedException", modeled_fields=ddb_response)
+    if record_source == "put_item":
+        # the failed conditional put returns the existing record
+        stubber.add_client_error("put_item", "ConditionalCheckFailedException", modeled_fields=ddb_response)
+    else:
+        # the failed conditional put returns no record, so the existing record is fetched
+        expected_params_get_item = {
+            "TableName": TABLE_NAME,
+            "Key": {"id": {"S": hashed_idempotency_key}},
+            "ConsistentRead": True,
+        }
+        stubber.add_client_error("put_item", "ConditionalCheckFailedException")
+        stubber.add_response("get_item", ddb_response, expected_params_get_item)
     stubber.activate()
 
     @idempotent(config=idempotency_config, persistence_store=persistence_store)
@@ -434,8 +447,16 @@ def test_idempotent_lambda_already_completed_with_validation_bad_payload(
     lambda_apigw_event["requestContext"]["accountId"] += "1"  # Alter the request payload
 
     # THEN we should raise
-    with pytest.raises(IdempotencyValidationError):
+    with pytest.raises(IdempotencyValidationError) as exc_info:
         lambda_handler(lambda_apigw_event, lambda_context)
+
+    # AND the exception should carry the stored record the payload did not match
+    old_data_record = exc_info.value.old_data_record
+    assert old_data_record.idempotency_key == hashed_idempotency_key
+    assert old_data_record.status == "COMPLETED"
+    assert old_data_record.expiry_timestamp == int(timestamp_future)
+    assert old_data_record.payload_hash == hashed_validation_key
+    assert old_data_record.response_data == '{"message": "test", "statusCode": 200}'
 
     stubber.assert_no_pending_responses()
     stubber.deactivate()
@@ -542,9 +563,17 @@ def test_idempotent_lambda_already_completed_with_validation_bad_payload_from_lo
     def lambda_handler(event, context):
         return lambda_response
 
-    with pytest.raises(IdempotencyValidationError):
+    with pytest.raises(IdempotencyValidationError) as exc_info:
         lambda_apigw_event["requestContext"]["accountId"] += "1"  # Alter the request payload
         lambda_handler(lambda_apigw_event, lambda_context)
+
+    # AND the exception should carry the stored record the payload did not match
+    old_data_record = exc_info.value.old_data_record
+    assert old_data_record.idempotency_key == hashed_idempotency_key
+    assert old_data_record.status == "COMPLETED"
+    assert old_data_record.expiry_timestamp == int(timestamp_future)
+    assert old_data_record.payload_hash == hashed_validation_key
+    assert old_data_record.response_data == '{"message": "test", "statusCode": 200}'
 
     stubber.assert_no_pending_responses()
     stubber.deactivate()
