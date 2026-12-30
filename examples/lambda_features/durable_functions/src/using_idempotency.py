@@ -12,8 +12,8 @@ def process_order(event: dict) -> str:
     return f"processed-{event.get('order_id')}"
 
 
-@idempotent(persistence_store=persistence_layer)
 @durable_execution
+@idempotent(persistence_store=persistence_layer)
 def handler(event: dict, context: DurableContext) -> str:
     # Idempotency protects against duplicate ESM invocations
     # Steps within the workflow are already idempotent via checkpoints
