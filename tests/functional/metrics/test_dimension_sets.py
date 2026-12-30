@@ -95,6 +95,25 @@ def test_add_dimensions_with_default_dimensions():
     assert output["region"] == "eu-west-1"
 
 
+@pytest.mark.parametrize("value", [2, False, 1.5, None])
+def test_add_dimensions_converts_default_dimensions_to_strings(value):
+    # GIVEN a default dimension whose value is not a string
+    metrics = AmazonCloudWatchEMFProvider(namespace="TestApp")
+    metrics.set_default_dimensions(version=value)
+
+    # WHEN we add a dimension set
+    metrics.add_dimensions(environment="prod")
+    metrics.add_metric(name="ApiCalls", unit=MetricUnit.Count, value=5)
+    output = metrics.serialize_metric_set()
+
+    # THEN every dimension set references a string value
+    assert output["_aws"]["CloudWatchMetrics"][0]["Dimensions"] == [["version"], ["version", "environment"]]
+    assert output["version"] == str(value)
+
+    # AND the default dimension keeps the value it was given
+    assert metrics.default_dimensions == {"version": value}
+
+
 def test_add_dimensions_duplicate_keys_last_value_wins():
     # GIVEN metrics with overlapping dimension keys
     metrics = AmazonCloudWatchEMFProvider(namespace="TestApp")

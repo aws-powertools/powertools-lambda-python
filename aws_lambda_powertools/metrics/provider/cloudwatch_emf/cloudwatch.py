@@ -372,7 +372,9 @@ class AmazonCloudWatchEMFProvider(BaseProvider):
 
         self._validate_dimension_limit(sanitized)
 
-        self.dimension_sets.append({**self.default_dimensions, **sanitized})
+        # default_dimensions keeps the values as given, and EMF only accepts strings
+        defaults = {name: str(value) for name, value in self.default_dimensions.items()}
+        self.dimension_sets.append({**defaults, **sanitized})
 
     def _sanitize_dimensions(self, dimensions: dict[str, str]) -> dict[str, str]:
         """Convert dimension values to strings and filter out empty ones."""
