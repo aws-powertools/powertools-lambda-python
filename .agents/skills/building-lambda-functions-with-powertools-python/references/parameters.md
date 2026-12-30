@@ -976,6 +976,46 @@ def lambda_handler(event, context: LambdaContext):
     }
 ```
 
+##### Read a replicated secret during a Regional outage
+
+If you [replicate a secret across AWS Regions](https://docs.aws.amazon.com/secretsmanager/latest/userguide/replicate-secrets.html), set `failover_region` on `SecretsProvider` to let `get()` read the replica during a transient failure. By default, reads use only the primary Region.
+
+**secrets_provider_failover.py**
+
+```python
+from botocore.config import Config
+
+from aws_lambda_powertools.utilities.parameters import SecretsProvider
+
+provider = SecretsProvider(
+    boto_config=Config(
+        region_name="us-east-1",
+        connect_timeout=1,
+        read_timeout=2,
+        retries={"total_max_attempts": 2},
+    ),
+    failover_region="us-west-2",
+)
+
+def get_api_key(*, refresh: bool = False) -> str:
+    value = provider.get("orders/api-key", max_age=60, force_fetch=refresh)
+    if not isinstance(value, str):
+        raise TypeError("Expected a plaintext API key")
+    return value
+```
+
+Choose a different Region in the same AWS partition. Your function needs network access and `secretsmanager:GetSecretValue` in both Regions, plus `kms:Decrypt` for each customer managed key. You manage replication and freshness. A replica can lag behind the primary during rotation.
+
+* **Identifiers** — Use the same secret name in both Regions or supply the complete primary secret ARN. Powertools changes only the Region in the ARN and checks that the response contains the expected replica ARN before returning or caching the value. SDK options such as `VersionStage` apply to both calls.
+* **Endpoints** — Both clients must use distinct endpoints. If an SDK endpoint override directs both clients to the same URL, Powertools stops before sending the backup request.
+* **Retries** — Every cache miss or forced refresh starts in the primary Region. After SDK retries, an HTTP 5xx response, throttling, a connection or read timeout, or an endpoint connection failure triggers one call to the backup Region. Allow time for both clients' retry budgets in your Lambda timeout.
+* **Errors** — Access denied, missing secrets, invalid parameters, decryption errors and credential failures do not trigger failover. If failover fails during client setup, retrieval or ARN verification, `GetSecretError` (a subclass of `GetParameterError`) exposes the primary exception through `__cause__` and the second exception through `failover_error`.
+* **Caching** — The same cache entry and transformation apply whichever Region serves the secret. A cached replica value remains until expiry or a successful refresh. Enable debug logging on the provider to see the serving Region for each fetch.
+
+Partial ARNs are unsupported. A name such as `orders-abcdef` can make a [partial ARN look complete](https://docs.aws.amazon.com/secretsmanager/latest/userguide/troubleshoot.html). Powertools cannot determine your intent from the suffix alone. Use the name directly or copy the full ARN, including the suffix that Secrets Manager adds.
+
+Use `boto3_session` and `boto_config` to customize both clients. An injected `boto3_client` cannot be combined with `failover_region` because its credentials and endpoint configuration cannot be reliably reproduced. Batch reads and writes always use the primary client.
+
 #### DynamoDBProvider
 
 The DynamoDB Provider does not have any high-level functions, as it needs to know the name of the DynamoDB table containing the parameters.
