@@ -1,6 +1,7 @@
 """Tests for the Depends() dependency injection feature using Annotated."""
 
 import asyncio
+import functools
 import json
 from typing import Annotated
 
@@ -682,6 +683,115 @@ def test_depends_class_dependency_with_nested_depends():
     result = app(API_GW_V2_EVENT, {})
     assert result["statusCode"] == 200
     assert json.loads(result["body"]) == {"tenant": "tenant-1"}
+
+
+def test_depends_callable_object_receives_request():
+    """An object with __call__ gets Request injected into that method."""
+    app = APIGatewayHttpResolver()
+
+    class PathWithPrefix:
+        def __init__(self, prefix: str):
+            self.prefix = prefix
+
+        def __call__(self, request: Request) -> str:
+            return self.prefix + request.resolved_event.path
+
+    @app.post("/my/path")
+    def handler(path: Annotated[str, Depends(PathWithPrefix("/v1"))]):
+        return {"path": path}
+
+    result = app(API_GW_V2_EVENT, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"path": "/v1/my/path"}
+
+
+def test_depends_callable_object_with_nested_depends():
+    """An object with __call__ resolves the Depends() parameters declared on that method."""
+    app = APIGatewayHttpResolver()
+
+    def get_tenant() -> str:
+        return "tenant-1"
+
+    class TableName:
+        def __call__(self, tenant: Annotated[str, Depends(get_tenant)]) -> str:
+            return f"orders-{tenant}"
+
+    @app.post("/my/path")
+    def handler(table: Annotated[str, Depends(TableName())]):
+        return {"table": table}
+
+    result = app(API_GW_V2_EVENT, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"table": "orders-tenant-1"}
+
+
+def test_depends_partial_resolves_unbound_parameters():
+    """A functools.partial gets Request and nested Depends() for the parameters it leaves unbound."""
+    app = APIGatewayHttpResolver()
+
+    def get_tenant() -> str:
+        return "tenant-1"
+
+    def build_key(prefix: str, request: Request, tenant: Annotated[str, Depends(get_tenant)]) -> str:
+        return f"{prefix}#{tenant}#{request.method}"
+
+    @app.post("/my/path")
+    def handler(key: Annotated[str, Depends(functools.partial(build_key, "orders"))]):
+        return {"key": key}
+
+    result = app(API_GW_V2_EVENT, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"key": "orders#tenant-1#POST"}
+
+
+def test_depends_partial_keeps_bound_arguments():
+    """An argument bound by a functools.partial is not replaced by the dependency declared for it."""
+    app = APIGatewayHttpResolver()
+    resolved = []
+
+    def get_table() -> str:
+        resolved.append("get_table")
+        return "real-table"
+
+    def get_orders(table: Annotated[str, Depends(get_table)]) -> str:
+        return f"orders from {table}"
+
+    @app.post("/my/path")
+    def handler(
+        by_position: Annotated[str, Depends(functools.partial(get_orders, "table-a"))],
+        by_keyword: Annotated[str, Depends(functools.partial(get_orders, table="table-b"))],
+    ):
+        return {"by_position": by_position, "by_keyword": by_keyword}
+
+    result = app(API_GW_V2_EVENT, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"by_position": "orders from table-a", "by_keyword": "orders from table-b"}
+    assert resolved == []
+
+
+def test_depends_object_wrapping_a_function_uses_its_annotations():
+    """An object created by a class-based decorator resolves the parameters of the function it wraps."""
+    app = APIGatewayHttpResolver()
+
+    class Memoize:
+        def __init__(self, func):
+            functools.update_wrapper(self, func)
+            self.func = func
+
+        def __call__(self, *args, **kwargs):
+            return self.func(*args, **kwargs)
+
+    @Memoize
+    def get_path(request: Request) -> str:
+        return request.resolved_event.path
+
+    @app.post("/my/path")
+    def handler(path: Annotated[str, Depends(get_path)]):
+        return {"path": path}
+
+    result = app(API_GW_V2_EVENT, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"path": "/my/path"}
 
 
 def test_depends_with_none_default_is_resolved():
