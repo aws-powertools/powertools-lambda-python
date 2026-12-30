@@ -54,3 +54,12 @@ def test_s3_eventbridge_notification_object_key_is_not_url_decoded(key: str):
 
     # THEN the key is returned unchanged
     assert parsed_event.detail.object.key == key
+
+
+def test_s3_eventbridge_notification_without_version_id():
+    # GIVEN an event from a bucket without versioning
+    raw_event = load_event("s3EventBridgeNotificationObjectCreatedEvent.json")
+    raw_event["detail"]["object"].pop("version-id", None)
+
+    # THEN version_id is None instead of raising KeyError
+    assert S3EventBridgeNotificationEvent(raw_event).detail.object.version_id is None
