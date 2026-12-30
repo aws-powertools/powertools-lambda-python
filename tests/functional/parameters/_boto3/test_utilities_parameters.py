@@ -4382,6 +4382,51 @@ def test_secrets_provider_get_multiple_with_pagination(config):
         stubber.deactivate()
 
 
+def test_secrets_provider_get_multiple_sends_at_most_ten_names_per_filter(config):
+    """
+    Test SecretsProvider.get_multiple() splits more than 10 names across requests,
+    since BatchGetSecretValue accepts at most 10 values in a filter
+    """
+    # GIVEN a SecretsProvider instance and 12 secret names, plus a caller filter
+    provider = parameters.SecretsProvider(boto_config=config)
+    secret_names = [f"secret-{i:02d}" for i in range(12)]
+    caller_filter = {"Key": "tag-key", "Values": ["team"]}
+
+    def response_for(names):
+        return {
+            "SecretValues": [
+                {
+                    "ARN": f"arn:aws:secretsmanager:us-east-1:132456789012:secret/{name}",
+                    "Name": name,
+                    "SecretString": f"value-of-{name}",
+                    "CreatedDate": datetime(2015, 1, 1),
+                }
+                for name in names
+            ],
+            "Errors": [],
+        }
+
+    # THEN the names go out in groups of 10, each request keeping the caller's filter
+    stubber = stub.Stubber(provider.client)
+    for group in (secret_names[:10], secret_names[10:]):
+        stubber.add_response(
+            "batch_get_secret_value",
+            response_for(group),
+            {"Filters": [caller_filter, {"Key": "name", "Values": group}]},
+        )
+    stubber.activate()
+
+    try:
+        # WHEN calling get_multiple
+        result = provider.get_multiple(secret_names, Filters=[caller_filter])
+
+        # THEN all 12 secrets are returned
+        assert result == {name: f"value-of-{name}" for name in secret_names}
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
 def test_secrets_provider_get_multiple_with_errors(config):
     """
     Test SecretsProvider.get_multiple() with some secrets failing
