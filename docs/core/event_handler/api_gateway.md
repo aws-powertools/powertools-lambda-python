@@ -284,7 +284,7 @@ You can use standard [Python regex patterns](https://docs.python.org/3/library/r
 
 === "dynamic_routes_catch_all.py"
 
-    ```python hl_lines="11 17 18 24 25 30 31 36 37"
+    ```python hl_lines="12 13 19 20 25 26 32 39 40"
     --8<-- "examples/event_handler_rest/src/dynamic_routes_catch_all.py"
     ```
 
