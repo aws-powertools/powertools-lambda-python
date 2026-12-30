@@ -5,7 +5,7 @@ description: Using Powertools with advanced Lambda features
 
 <!-- markdownlint-disable MD043 -->
 
-This section covers how to use Powertools for AWS Lambda (Python) with advanced Lambda features like Lambda Managed Instances and Durable Functions.
+This section covers how to use Powertools for AWS Lambda (Python) with advanced Lambda features like Lambda Managed Instances, Durable Functions and Web Functions.
 
 <div class="grid cards" markdown>
 
@@ -24,5 +24,13 @@ This section covers how to use Powertools for AWS Lambda (Python) with advanced 
     Build resilient multi-step workflows that can execute for up to one year
 
     [:octicons-arrow-right-24: Getting started](./durable-functions.md)
+
+- :material-web:{ .lg .middle } __Lambda Web Functions__
+
+    ---
+
+    Run a Powertools HTTP application as a serverless web service, with no handler
+
+    [:octicons-arrow-right-24: Getting started](./web-functions.md)
 
 </div>

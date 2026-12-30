@@ -108,9 +108,12 @@ When `POWERTOOLS_DEV` is set to `true`, it enables development-friendly settings
 | Utility | Effect |
 | ------- | ------ |
 | Logger | Increases JSON indentation to 4 for readability |
-| Event Handler | Enables full traceback errors and CORS in dev mode |
+| Event Handler | Enables full traceback errors and CORS in dev mode, and prints every request and response |
 | Tracer | Disables tracing in non-Lambda environments |
 | Metrics | Disables metrics emission (can be overridden) |
+
+???+ warning
+    `POWERTOOLS_DEV` is for local development only. Do not set it in a deployed stage: Event Handler prints every request and response in full, including headers such as `Authorization` and `Cookie`, so credentials end up in your logs.
 
 ## Support Powertools for AWS Lambda (Python)
 

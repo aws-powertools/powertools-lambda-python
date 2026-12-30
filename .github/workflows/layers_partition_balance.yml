@@ -2,6 +2,11 @@
 # ---
 # This workflow copies a contiguous range of one Lambda layer from the commercial partition
 # into China or GovCloud while preserving layer version numbers.
+#
+# It runs on demand (workflow_dispatch) to catch a partition up, and it is called by the release
+# workflow for every runtime once the commercial layers are published, so the three partitions
+# leave a release at the same version. Existing versions with the same SHA are a no-op, which makes
+# both paths safe to repeat.
 
 name: Layer Balancer (Partitions)
 run-name: Layer Balancer (${{ inputs.partition }}) - ${{ inputs.environment }} / ${{ inputs.python_version }} / ${{ inputs.start_version }}-${{ inputs.end_version }}
@@ -49,6 +54,39 @@ on:
         type: boolean
         default: true
         required: true
+  # Called by release-v3.yml once the commercial layers are published, one call per runtime and partition.
+  workflow_call:
+    inputs:
+      environment:
+        description: Deployment environment, Gamma or Prod
+        type: string
+        required: true
+      partition:
+        description: Partition to balance, China or GovCloud
+        type: string
+        required: true
+      python_version:
+        description: Python layer suffix without a period, for example python314
+        type: string
+        required: true
+      start_version:
+        description: First commercial layer version to copy
+        type: string
+        required: true
+      end_version:
+        description: Last commercial layer version to copy
+        type: string
+        required: true
+      architecture:
+        description: Layer architecture to balance, both, arm64 or x86_64
+        type: string
+        default: both
+        required: false
+      dry_run:
+        description: Validate source artifacts and target position without publishing
+        type: boolean
+        default: false
+        required: false
 
 permissions: {}
 
@@ -137,7 +175,7 @@ jobs:
         architecture: ${{ fromJson(needs.setup.outputs.architectures) }}
     steps:
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_IAM_ROLE }}
           aws-region: us-east-1
@@ -224,7 +262,7 @@ jobs:
           NORMALIZED_REGION=${REGION^^}
           echo "value=${NORMALIZED_REGION//-/_}" >> "$GITHUB_OUTPUT"
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets[format('IAM_ROLE_{0}', steps.region.outputs.value)] }}
           aws-region: ${{ matrix.region }}

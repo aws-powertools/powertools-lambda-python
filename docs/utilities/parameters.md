@@ -92,6 +92,10 @@ For multiple parameters, you can use either:
 
 You can set a parameter using the `set_parameter` high-level function. This will create a new parameter if it doesn't exist.
 
+For a `StringList` parameter you can pass a list of strings. SSM stores it as one comma separated value, so the items themselves cannot contain a comma.
+
+For a `StringList` parameter you can pass a list of strings. SSM stores it as one comma separated value, so the items themselves cannot contain a comma.
+
 === "getting_started_set_single_ssm_parameter.py"
     ```python hl_lines="8"
     --8<-- "examples/parameters/src/getting_started_set_single_ssm_parameter.py"
@@ -118,7 +122,7 @@ You can fetch secrets stored in Secrets Manager using `get_secret`.
 You can fetch multiple secrets from Secrets Manager in a single API call using `get_secrets_by_name`. This reduces the number of API calls and improves performance when you need to retrieve several secrets at once.
 
 ???+ info "Batch retrieval benefits"
-    - **Performance**: Retrieve up to 20 secrets in one API call
+    - **Performance**: Retrieve up to 10 secrets in one API call; longer lists are split into groups of 10
     - **Cost optimization**: Fewer API calls reduce AWS costs
     - **Error resilience**: Partial failures don't break the entire operation
     - **Advanced filtering**: Use additional filters beyond secret names

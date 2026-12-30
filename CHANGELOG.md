@@ -5,15 +5,59 @@
 # Unreleased
 
 
-<a name="v3.42.1"></a>
-## [v3.42.1] - 2026-12-16
-## Documentation
+<a name="v3.42.2"></a>
+## [v3.42.2] - 2026-12-23
+## Bug Fixes
 
-* **maintainers:** wrap the E2E paragraphs that exceed the markdownlint line length ([#9025](https://github.com/aws-powertools/powertools-lambda-python/issues/9025))
+* **event_handler:** anchor the whole route regex and keep a router prefix on every alternative ([#9072](https://github.com/aws-powertools/powertools-lambda-python/issues/9072))
 
 ## Maintenance
 
 * version bump
+
+
+<a name="v3.42.1"></a>
+## [v3.42.1] - 2026-12-16
+## Bug Fixes
+
+* **appsync:** format fractional-hour timezone offsets ([#8977](https://github.com/aws-powertools/powertools-lambda-python/issues/8977))
+* **data-classes:** don't URL-decode the object key of S3 EventBridge events ([#8900](https://github.com/aws-powertools/powertools-lambda-python/issues/8900))
+* **data_classes:** make CaseInsensitiveDict inequality consistent ([#8960](https://github.com/aws-powertools/powertools-lambda-python/issues/8960))
+* **data_classes:** keep the ARN partition in authorizer from_route_arn ([#8947](https://github.com/aws-powertools/powertools-lambda-python/issues/8947))
+* **e2e:** leave a slow but progressing stack deletion to finish instead of failing the run ([#9006](https://github.com/aws-powertools/powertools-lambda-python/issues/9006))
+* **e2e:** read the managed log group from the function and wait for ALB listeners before testing ([#9002](https://github.com/aws-powertools/powertools-lambda-python/issues/9002))
+* **e2e:** stop leaking stacks, KMS keys and log groups between runs ([#8993](https://github.com/aws-powertools/powertools-lambda-python/issues/8993))
+* **e2e:** delete the log groups that outlive their stack in the nightly cleanup ([#9008](https://github.com/aws-powertools/powertools-lambda-python/issues/9008))
+* **event_handler:** avoid double slash when router prefix ends with / ([#8945](https://github.com/aws-powertools/powertools-lambda-python/issues/8945))
+* **event_handler:** validate multipart file parts against the declared field type ([#9022](https://github.com/aws-powertools/powertools-lambda-python/issues/9022))
+* **event_handler:** clear AppSyncEventsResolver context on exception ([#8959](https://github.com/aws-powertools/powertools-lambda-python/issues/8959))
+* **kafka:** return None for the value of tombstone records ([#8925](https://github.com/aws-powertools/powertools-lambda-python/issues/8925))
+* **logger:** make level and msg positional-only in _log ([#8938](https://github.com/aws-powertools/powertools-lambda-python/issues/8938))
+* **parser:** accept API Gateway console test events without headers ([#8852](https://github.com/aws-powertools/powertools-lambda-python/issues/8852))
+* **parser:** accept Cognito pre token generation V2 and V3 events ([#8863](https://github.com/aws-powertools/powertools-lambda-python/issues/8863))
+* **parser:** keep the client certificate in APIGatewayProxyEventV2Model ([#8851](https://github.com/aws-powertools/powertools-lambda-python/issues/8851))
+* **parser:** accept CloudWatch Logs CONTROL_MESSAGE and keep extractedFields ([#8869](https://github.com/aws-powertools/powertools-lambda-python/issues/8869)) ([#8870](https://github.com/aws-powertools/powertools-lambda-python/issues/8870))
+* **parser:** preserve Lambda tumbling window fields in DynamoDB and Kinesis stream models ([#8942](https://github.com/aws-powertools/powertools-lambda-python/issues/8942))
+* **parser:** keep query strings in APIGatewayWebSocketConnectEventModel ([#8864](https://github.com/aws-powertools/powertools-lambda-python/issues/8864))
+* **parser:** accept ALB events with multi-value headers enabled ([#8850](https://github.com/aws-powertools/powertools-lambda-python/issues/8850))
+* **parser:** keep dkimVerdict and dmarcPolicy in SesReceipt ([#8882](https://github.com/aws-powertools/powertools-lambda-python/issues/8882))
+* **streaming:** close S3Object when transform doesn't return an IO stream ([#8898](https://github.com/aws-powertools/powertools-lambda-python/issues/8898))
+
+## Documentation
+
+* **maintainers:** wrap the E2E paragraphs that exceed the markdownlint line length ([#9025](https://github.com/aws-powertools/powertools-lambda-python/issues/9025))
+
+## Features
+
+* **e2e:** shared foundation stack for the network, the cache and the ALB, resolved through versioned SSM parameters ([#9000](https://github.com/aws-powertools/powertools-lambda-python/issues/9000))
+
+## Maintenance
+
+* version bump
+* **ci:** nightly cleanup of tagged E2E stacks left behind by cancelled or failed runs ([#8999](https://github.com/aws-powertools/powertools-lambda-python/issues/8999))
+* **ci:** run the E2E suite nightly and on demand, by branch or pull request number, instead of on every push ([#8998](https://github.com/aws-powertools/powertools-lambda-python/issues/8998))
+* **deps:** bump cryptography, protobuf, aws-cdk-lib, cdk constructs, ruff, pytest-xdist, aws-cdk, zensical and GitHub Actions, and declare six for data masking ([#9019](https://github.com/aws-powertools/powertools-lambda-python/issues/9019))
+* **docs:** point the community to GitHub Discussions instead of Discord ([#8991](https://github.com/aws-powertools/powertools-lambda-python/issues/8991))
 
 
 <a name="v3.42.0"></a>
@@ -8181,7 +8225,8 @@
 * Merge pull request [#5](https://github.com/aws-powertools/powertools-lambda-python/issues/5) from jfuss/feat/python38
 
 
-[Unreleased]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.42.1...HEAD
+[Unreleased]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.42.2...HEAD
+[v3.42.2]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.42.1...v3.42.2
 [v3.42.1]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.42.0...v3.42.1
 [v3.42.0]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.41.0...v3.42.0
 [v3.41.0]: https://github.com/aws-powertools/powertools-lambda-python/compare/v3.40.0...v3.41.0

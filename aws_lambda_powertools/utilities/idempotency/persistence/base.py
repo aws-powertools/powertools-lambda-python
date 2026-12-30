@@ -5,11 +5,13 @@ Persistence layers supporting idempotency
 from __future__ import annotations
 
 import base64
+import copy
 import datetime as dt
 import hashlib
 import json
 import logging
 import os
+import threading
 import warnings
 from abc import ABC, abstractmethod
 from enum import Enum
@@ -40,6 +42,13 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _reject_duplicate_keys(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise TypeError("Response has keys that serialize to the same JSON key")
+    return dict(pairs)
+
+
 class _IdempotencyKeyEncoder(Encoder):
     """Extend hash serialization while preserving values the existing encoder supports."""
 
@@ -64,7 +73,8 @@ class _IdempotencyKeyEncoder(Encoder):
             except TypeError:
                 return sorted(obj, key=repr)
         if isinstance(obj, bytes):
-            return base64.b64encode(obj).decode("utf-8")
+            # Tag bytes so they cannot collide with a plain string carrying the same base64 text (#8975).
+            return {"__bytes__": base64.b64encode(obj).decode("utf-8")}
         raise TypeError(f"Object of type {type(obj).__name__} is not JSON serializable")
 
 
@@ -87,6 +97,7 @@ class BasePersistenceLayer(ABC):
         self.use_local_cache = False
         self.hash_function = hashlib.md5
         self._config_settings: tuple | None = None
+        self._configure_lock = threading.Lock()
 
     def configure(
         self,
@@ -149,6 +160,27 @@ class BasePersistenceLayer(ABC):
         if self.use_local_cache:
             self._cache = LRUDict(max_items=config.local_cache_max_items)
         self.hash_function = getattr(hashlib, config.hash_function)
+
+    def _copy_for_function(
+        self,
+        config: IdempotencyConfig,
+        function_name: str,
+        key_prefix: str | None = None,
+    ) -> BasePersistenceLayer:
+        """Configure this layer for a function and return a shallow copy bound to that function.
+
+        A layer shared by several functions (nested calls, or concurrent threads) must not let
+        one function overwrite another's ``function_name``: records are keyed by that name at
+        save, get and delete time, so a shared name files one function's result under another's
+        key. The copy keeps this call's name, while the client and local cache stay shared by
+        reference, so there are no extra connections and the stored key format is unchanged.
+
+        The lock makes configure-plus-copy atomic, so a concurrent call cannot slip its own
+        name in between and have this copy capture it. It is held once per call, briefly.
+        """
+        with self._configure_lock:
+            self.configure(config=config, function_name=function_name, key_prefix=key_prefix)
+            return copy.copy(self)
 
     def _get_hashed_idempotency_key(self, data: dict[str, Any]) -> str | None:
         """
@@ -335,7 +367,12 @@ class BasePersistenceLayer(ABC):
             return None
 
         try:
-            response_data = json.dumps(result, cls=Encoder, sort_keys=True)
+            try:
+                response_data = json.dumps(result, cls=Encoder, sort_keys=True)
+            except TypeError:
+                # mixed key types (200 and "default") can't be sorted, and 200 and "200" collide unsorted
+                response_data = json.dumps(result, cls=Encoder)
+                json.loads(response_data, object_pairs_hook=_reject_duplicate_keys)
         except Exception as exc:
             # Nothing was written yet, so clear the in progress record to let the next call
             # with the same payload run the function again instead of failing as in progress.

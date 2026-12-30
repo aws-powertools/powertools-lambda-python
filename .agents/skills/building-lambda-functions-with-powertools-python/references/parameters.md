@@ -253,7 +253,7 @@ You can fetch multiple secrets from Secrets Manager in a single API call using `
 
 > **Info: Batch retrieval benefits**
 
-- **Performance**: Retrieve up to 20 secrets in one API call
+- **Performance**: Retrieve up to 10 secrets in one API call; longer lists are split into groups of 10
 - **Cost optimization**: Fewer API calls reduce AWS costs
 - **Error resilience**: Partial failures don't break the entire operation
 - **Advanced filtering**: Use additional filters beyond secret names

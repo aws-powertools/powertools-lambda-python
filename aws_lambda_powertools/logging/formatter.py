@@ -204,6 +204,8 @@ class LambdaPowertoolsFormatter(BasePowertoolsFormatter):
         if self.serialize_stacktrace:
             # Generate the traceback from the traceback library
             formatted_log["stack_trace"] = self._serialize_stacktrace(log_record=record)
+        # Set only when the caller passes stack_info=True; None is stripped below
+        formatted_log["stack_info"] = formatted_log.get("stack_info", record.stack_info)
         formatted_log["xray_trace_id"] = self._get_latest_trace_id()
         formatted_log = self._strip_none_records(records=formatted_log)
 
@@ -357,6 +359,11 @@ class LambdaPowertoolsFormatter(BasePowertoolsFormatter):
             return log_record.getMessage()
 
         if isinstance(message, str):  # could be a JSON string
+            # Only objects and arrays are kept decoded (see below), and with the standard library both start
+            # with "{" or "[". Skipping other text avoids raising and catching an exception for each message.
+            if self.json_deserializer is json.loads and not message.lstrip(" \t\n\r").startswith(("{", "[")):
+                return message
+
             try:
                 decoded = self.json_deserializer(message)
             except (json.decoder.JSONDecodeError, TypeError, ValueError):
