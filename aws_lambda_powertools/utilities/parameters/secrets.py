@@ -13,7 +13,7 @@ import boto3
 
 from aws_lambda_powertools.shared.json_encoder import Encoder
 from aws_lambda_powertools.utilities.parameters.base import BaseProvider, resolve_parameters_max_age, transform_value
-from aws_lambda_powertools.utilities.parameters.constants import DEFAULT_PROVIDERS
+from aws_lambda_powertools.utilities.parameters.constants import DEFAULT_PROVIDERS, MAX_NAMES_PER_FILTER
 from aws_lambda_powertools.utilities.parameters.exceptions import (
     GetSecretError,
     SetSecretError,
@@ -149,48 +149,46 @@ class SecretsProvider(BaseProvider):
             When the parameter provider fails to retrieve secrets
         """
 
-        # Merge filters: combine names with any additional filters from sdk_options
-        # without mutating the caller's Filters list (a copy avoids appending the
-        # name filter to a shared/module-level list on every call)
-        name_filter = {"Key": "name", "Values": names}
-        sdk_options["Filters"] = [*sdk_options.get("Filters", []), name_filter]
+        # A filter takes at most 10 values, so names are requested in groups of 10.
+        # Every request keeps any Filters the caller passed, without mutating the caller's list.
+        caller_filters = sdk_options.get("Filters", [])
 
-        # Remove SecretIdList if present to avoid conflicts
+        # Remove SecretIdList if present to avoid conflicts, and a caller's NextToken,
+        # since pagination is handled below for each group
         sdk_options.pop("SecretIdList", None)
+        sdk_options.pop("NextToken", None)
 
         secrets: dict[str, Any] = {}
         requested_names = set(names)
-        next_token = None
 
-        # Handle pagination automatically
-        while True:
-            if next_token:
-                sdk_options["NextToken"] = next_token
-            elif "NextToken" in sdk_options:
-                # Remove NextToken from first call if it was passed
-                sdk_options.pop("NextToken")  # pragma: no cover
+        for start in range(0, len(names), MAX_NAMES_PER_FILTER):
+            name_filter = {"Key": "name", "Values": names[start : start + MAX_NAMES_PER_FILTER]}
+            request = {**sdk_options, "Filters": [*caller_filters, name_filter]}
 
-            try:
-                response = self.client.batch_get_secret_value(**sdk_options)
-            except Exception as exc:
-                raise GetSecretError(f"Failed to retrieve secrets: {str(exc)}") from exc
+            # Handle pagination automatically
+            while True:
+                try:
+                    response = self.client.batch_get_secret_value(**request)
+                except Exception as exc:
+                    raise GetSecretError(f"Failed to retrieve secrets: {str(exc)}") from exc
 
-            # Process successful secrets
-            for secret in response.get("SecretValues", []):
-                secret_name = secret["Name"]
-                if secret_name not in requested_names:
-                    continue
+                # Process successful secrets
+                for secret in response.get("SecretValues", []):
+                    secret_name = secret["Name"]
+                    if secret_name not in requested_names:
+                        continue
 
-                # Extract secret value (SecretString or SecretBinary)
-                if "SecretString" in secret:
-                    secrets[secret_name] = secret["SecretString"]
-                elif "SecretBinary" in secret:
-                    secrets[secret_name] = secret["SecretBinary"]
+                    # Extract secret value (SecretString or SecretBinary)
+                    if "SecretString" in secret:
+                        secrets[secret_name] = secret["SecretString"]
+                    elif "SecretBinary" in secret:
+                        secrets[secret_name] = secret["SecretBinary"]
 
-            # Check if there are more results
-            next_token = response.get("NextToken")
-            if not next_token:
-                break
+                # Check if there are more results
+                next_token = response.get("NextToken")
+                if not next_token:
+                    break
+                request["NextToken"] = next_token
 
         # If no secrets were found, raise an error
         if not secrets:

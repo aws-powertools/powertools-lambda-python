@@ -69,7 +69,7 @@ def parse_api_gateway_arn(arn: str, is_websocket_authorizer: bool = False) -> AP
     -------
     APIGatewayRouteArn
     """
-    arn_parts = arn.split(":")
+    arn_parts = arn.split(":", 5)
     api_gateway_arn_parts = arn_parts[5].split("/")
 
     if not is_websocket_authorizer:
@@ -437,7 +437,7 @@ class APIGatewayAuthorizerResponse:
     - https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-lambda-authorizer-output.html
     """
 
-    path_regex = r"^[/.a-zA-Z0-9\-_\*\{\}\+]+$"
+    path_regex = r"^[/.a-zA-Z0-9\-_\*\{\}\+:]+$"
     """The regular expression used to validate resource paths for the policy"""
 
     def __init__(
