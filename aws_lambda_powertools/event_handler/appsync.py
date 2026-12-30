@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 import warnings
+from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Any
 
 from aws_lambda_powertools.event_handler.exception_handling import ExceptionHandlerManager
@@ -167,7 +167,7 @@ class AppSyncResolver(Router):
             # For single async operations, the context should be cleaned up manually after the coroutine completes.
             # See: https://github.com/aws-powertools/powertools-lambda-python/issues/5290
             # REVIEW: Review this support in Powertools V4
-            if not asyncio.iscoroutine(response):
+            if not isinstance(response, Coroutine):
                 self.clear_context()
 
         return response
@@ -287,6 +287,8 @@ class AppSyncResolver(Router):
 
             return ret
 
+        import asyncio
+
         response: list = []
 
         # Prime coroutines
@@ -355,6 +357,9 @@ class AppSyncResolver(Router):
             )
 
         if async_resolver:
+            # Imported here so that functions without async resolvers don't load it
+            import asyncio
+
             logger.debug(f"Found async resolver. {resolver=}, {field_name=}")
             return asyncio.run(
                 self._call_async_batch_resolver(
