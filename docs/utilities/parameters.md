@@ -92,6 +92,10 @@ For multiple parameters, you can use either:
 
 You can set a parameter using the `set_parameter` high-level function. This will create a new parameter if it doesn't exist.
 
+For a `StringList` parameter you can pass a list of strings. SSM stores it as one comma separated value, so the items themselves cannot contain a comma.
+
+For a `StringList` parameter you can pass a list of strings. SSM stores it as one comma separated value, so the items themselves cannot contain a comma.
+
 === "getting_started_set_single_ssm_parameter.py"
     ```python hl_lines="8"
     --8<-- "examples/parameters/src/getting_started_set_single_ssm_parameter.py"

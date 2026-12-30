@@ -6,7 +6,6 @@ Batch processing utilities
 
 from __future__ import annotations
 
-import asyncio
 import copy
 import inspect
 import logging
@@ -128,6 +127,9 @@ class BasePartialProcessor(ABC):
 
         See: https://docs.aws.amazon.com/lambda/latest/dg/lambda-runtime-environment.html#runtimes-lifecycle-shutdown
         """
+
+        # Imported here so that functions that only use the synchronous processors don't load it
+        import asyncio
 
         async def async_process_closure():
             return list(await asyncio.gather(*[self._async_process_record(record) for record in self.records]))
