@@ -42,18 +42,22 @@ class HttpApiHeadersSerializer(BaseHeadersSerializer):
 
         # Format 2.0 doesn't have multiValueHeaders or multiValueQueryStringParameters fields.
         # Duplicate headers are combined with commas and included in the headers field.
+        # Set-Cookie can't be comma-joined (RFC 6265), so its values go to the `cookies` field instead.
         combined_headers: dict[str, str] = {}
+        cookie_values: list[str] = list(map(str, cookies))
         for key, values in headers.items():
             # omit headers with explicit null values
             if values is None:
                 continue
 
-            if isinstance(values, str):
+            if key.lower() == "set-cookie":
+                cookie_values.extend([values] if isinstance(values, str) else values)
+            elif isinstance(values, str):
                 combined_headers[key] = values
             else:
                 combined_headers[key] = ", ".join(values)
 
-        return {"headers": combined_headers, "cookies": list(map(str, cookies))}
+        return {"headers": combined_headers, "cookies": cookie_values}
 
 
 class MultiValueHeadersSerializer(BaseHeadersSerializer):
