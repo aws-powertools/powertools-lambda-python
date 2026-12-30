@@ -445,7 +445,7 @@ class ConditionsValidator(BaseValidator):
             raise SchemaValidationError(error_str)
 
         days = value.get(TimeValues.DAYS.value)
-        if not isinstance(days, list) or not value:
+        if not isinstance(days, list) or not days:
             raise SchemaValidationError(error_str)
 
         valid_days = TimeValues.days()
