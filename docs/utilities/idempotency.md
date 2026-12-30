@@ -248,10 +248,11 @@ The output serializer supports any JSON serializable data, **Python Dataclasses*
         ```
 
     ???+ warning "Results are stored as JSON"
-        `PydanticSerializer` stores your model with `model_dump(mode="json")`, so fields such as `UUID`, `datetime`, `Enum`, `bytes` and `set` are saved as JSON values and validated back into the model on replay. Two cases need attention:
+        `PydanticSerializer` stores your model with `model_dump(mode="json", round_trip=True)`, so fields such as `UUID`, `datetime`, `Enum`, `bytes` and `set` are saved as JSON values and validated back into the model on replay. Computed fields are not stored; they are computed again on replay. Some cases need attention:
 
         * `SecretStr` and `SecretBytes` fields are stored **masked** (`**********`), so a replayed result returns the masked value, not the secret. Keep secrets out of idempotent results.
         * Models with `strict=True` and fields like `datetime` or `UUID` save correctly, but the replay fails validation because strict mode does not accept the stored strings. Use a non-strict model for the result, or a custom serializer.
+        * A field whose `validation_alias` and `serialization_alias` differ is stored under its field name. Replaying it needs Pydantic 2.11 or newer.
 
 === "Dataclasses"
 
