@@ -4,9 +4,13 @@ from __future__ import annotations
 
 import dataclasses
 import uuid
+from collections.abc import Mapping, MutableMapping, MutableSequence, MutableSet, Sequence  # noqa: TC003 - read at runtime
+from collections.abc import Set as AbstractSet  # noqa: TC003
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from enum import Enum
+from enum import Enum, IntEnum
+
+import pytest
 
 from aws_lambda_powertools.utilities.idempotency import IdempotencyConfig, idempotent_function
 from aws_lambda_powertools.utilities.idempotency.exceptions import IdempotencyItemAlreadyExistsError
@@ -69,6 +73,153 @@ class Receipt:
     note: str | None = None
 
 
+class Priority(IntEnum):
+    HIGH = 1
+
+
+class Size(str, Enum):
+    SMALL = "small"
+
+
+@dataclasses.dataclass
+class StrEnumKeys:
+    values: dict[Size, str]
+
+
+@dataclasses.dataclass(frozen=True)
+class Tag:
+    name: str
+
+
+@dataclasses.dataclass(frozen=True)
+class Total:
+    amount: int
+    doubled: int = dataclasses.field(init=False)
+
+    def __post_init__(self):
+        object.__setattr__(self, "doubled", self.amount * 2)
+
+
+@dataclasses.dataclass
+class Invoice:
+    total: Total
+    reference: str = dataclasses.field(init=False, default="")
+
+
+def _build_invoice() -> Invoice:
+    invoice = Invoice(total=Total(amount=1))
+    invoice.reference = "set-after-init"
+    return invoice
+
+
+@dataclasses.dataclass
+class Card:
+    number: str
+
+
+@dataclasses.dataclass
+class Bank:
+    iban: str
+
+
+@dataclasses.dataclass
+class Quote:
+    id: str
+    note: str = ""
+
+
+@dataclasses.dataclass
+class PaidQuote:
+    id: str
+    note: str = ""
+    fee: int = 0
+
+
+@dataclasses.dataclass
+class CardOrBank:
+    method: Card | Bank
+
+
+@dataclasses.dataclass
+class QuoteOrPaidQuote:
+    quote: Quote | PaidQuote
+
+
+@dataclasses.dataclass
+class PaidQuoteOrQuote:
+    quote: PaidQuote | Quote | None
+
+
+@dataclasses.dataclass
+class Scheduled:
+    due: date
+
+
+@dataclasses.dataclass
+class DictOrScheduled:
+    payload: dict[str, str] | Scheduled
+
+
+@dataclasses.dataclass
+class DatetimeOrDate:
+    when: datetime | date
+
+
+@dataclasses.dataclass
+class DateOrDatetime:
+    when: date | datetime
+
+
+@dataclasses.dataclass
+class IntKeys:
+    values: dict[int, str]
+
+
+@dataclasses.dataclass
+class FloatKeys:
+    values: dict[float, str]
+
+
+@dataclasses.dataclass
+class BoolKeys:
+    values: dict[bool, str]
+
+
+@dataclasses.dataclass
+class IntEnumKeys:
+    values: dict[Priority, str]
+
+
+@dataclasses.dataclass
+class SequenceField:
+    values: Sequence[Card]
+
+
+@dataclasses.dataclass
+class MutableSequenceField:
+    values: MutableSequence[Card]
+
+
+@dataclasses.dataclass
+class MappingField:
+    values: Mapping[str, Card]
+
+
+@dataclasses.dataclass
+class MutableMappingField:
+    values: MutableMapping[int, Card]
+
+
+@dataclasses.dataclass
+class SetField:
+    values: AbstractSet[Tag]
+
+
+@dataclasses.dataclass
+class MutableSetField:
+    values: MutableSet[date]
+
+
 def _build_order() -> Order:
     return Order(
         id=uuid.UUID("12345678-1234-5678-1234-567812345678"),
@@ -82,7 +233,7 @@ def _build_order() -> Order:
     )
 
 
-def _decorate(function, persistence_layer):
+def _decorate(function, persistence_layer, output_serializer=DataclassSerializer):
     config = IdempotencyConfig(use_local_cache=False)
     config.register_lambda_context(FakeLambdaContext())
     return idempotent_function(
@@ -90,7 +241,7 @@ def _decorate(function, persistence_layer):
         data_keyword_argument="order",
         persistence_store=persistence_layer,
         config=config,
-        output_serializer=DataclassSerializer,
+        output_serializer=output_serializer,
     )
 
 
@@ -137,3 +288,51 @@ def test_dataclass_serializer_replays_plain_string_fields_unchanged():
 
     # THEN string values that merely look like dates are not converted
     assert first == second == Receipt(number="42", note="2026-01-01")
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        pytest.param(_build_invoice(), id="init-false-fields"),
+        pytest.param(CardOrBank(method=Card(number="1")), id="union-first-dataclass"),
+        pytest.param(CardOrBank(method=Bank(iban="X")), id="union-second-dataclass"),
+        pytest.param(QuoteOrPaidQuote(quote=Quote(id="x")), id="union-subset-first"),
+        pytest.param(QuoteOrPaidQuote(quote=PaidQuote(id="x")), id="union-superset-second"),
+        pytest.param(PaidQuoteOrQuote(quote=Quote(id="x")), id="union-subset-second"),
+        pytest.param(PaidQuoteOrQuote(quote=PaidQuote(id="x")), id="union-superset-first"),
+        pytest.param(DictOrScheduled(payload={"due": "TBD"}), id="union-dict-before-dataclass"),
+        pytest.param(DictOrScheduled(payload={"due": "2026-12-23"}), id="union-dict-before-dataclass-date-like"),
+        pytest.param(DatetimeOrDate(when=date(2024, 1, 1)), id="datetime-or-date-with-date"),
+        pytest.param(DatetimeOrDate(when=datetime(2024, 1, 1)), id="datetime-or-date-with-datetime"),
+        pytest.param(DateOrDatetime(when=date(2024, 1, 1)), id="date-or-datetime-with-date"),
+        pytest.param(DateOrDatetime(when=datetime(2024, 1, 1)), id="date-or-datetime-with-datetime"),
+        pytest.param(IntKeys(values={2024: "a"}), id="int-keys"),
+        pytest.param(FloatKeys(values={1.5: "a"}), id="float-keys"),
+        pytest.param(BoolKeys(values={False: "b", True: "a"}), id="bool-keys"),
+        pytest.param(IntEnumKeys(values={Priority.HIGH: "a"}), id="int-enum-keys"),
+        pytest.param(StrEnumKeys(values={Size.SMALL: "a"}), id="str-enum-keys"),
+        pytest.param(SequenceField(values=[Card(number="1")]), id="sequence"),
+        pytest.param(MutableSequenceField(values=[Card(number="1")]), id="mutable-sequence"),
+        pytest.param(MappingField(values={"a": Card(number="1")}), id="mapping"),
+        pytest.param(MutableMappingField(values={1: Card(number="1")}), id="mutable-mapping"),
+        pytest.param(SetField(values={Tag(name="a")}), id="set"),
+        pytest.param(MutableSetField(values={date(2024, 1, 1)}), id="mutable-set"),
+    ],
+)
+def test_dataclass_serializer_replays_the_same_result(result):
+    # GIVEN a function returning a dataclass
+    calls = []
+
+    def process(order: dict):
+        calls.append(order)
+        return result
+
+    decorated = _decorate(process, InMemoryPersistenceLayer(), DataclassSerializer(model=type(result)))
+
+    # WHEN the same payload is sent twice
+    first = decorated(order={"id": 1})
+    second = decorated(order={"id": 1})
+
+    # THEN the replay has the same values and types as the first result
+    assert len(calls) == 1
+    assert repr(second) == repr(first)
