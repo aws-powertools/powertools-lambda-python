@@ -114,6 +114,7 @@ class IdempotencyHandler:
         self.fn_kwargs = function_kwargs
         self.config = config
         self.key_prefix = key_prefix
+        self._function_called = False
 
         # Bind a copy of the layer to this function, so a layer shared with other
         # functions cannot have its function_name overwritten mid-call (see #8971).
@@ -144,12 +145,14 @@ class IdempotencyHandler:
         # IdempotencyInconsistentStateError can happen under rare but expected cases
         # when persistent state changes in the small time between put & get requests.
         # In most cases we can retry successfully on this exception.
+        # Once the function was called, the exception comes from the function itself (e.g. a nested idempotent call),
+        # and retrying would run the function again.
         for i in range(MAX_RETRIES + 1):  # pragma: no cover
             try:
                 return self._process_idempotency(is_replay)
             except IdempotencyInconsistentStateError:
-                if i == MAX_RETRIES:
-                    raise  # Bubble up when exceeded max tries
+                if self._function_called or i == MAX_RETRIES:
+                    raise  # Bubble up when the function was already called or exceeded max tries
 
     def _process_idempotency(self, is_replay: bool):
         try:
@@ -280,6 +283,7 @@ class IdempotencyHandler:
         return serialized_response
 
     def _get_function_response(self):
+        self._function_called = True
         try:
             response = self.function(*self.fn_args, **self.fn_kwargs)
         except Exception as handler_exception:
