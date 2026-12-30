@@ -47,9 +47,9 @@ class S3EventBridgeNotificationObject(DictWrapper):
         return self.get("etag") or ""
 
     @property
-    def version_id(self) -> str:
-        """Object version ID"""
-        return self["version-id"]
+    def version_id(self) -> str | None:
+        """Object version ID. Not present if the bucket is not versioning-enabled."""
+        return self.get("version-id")
 
     @property
     def sequencer(self) -> str:
