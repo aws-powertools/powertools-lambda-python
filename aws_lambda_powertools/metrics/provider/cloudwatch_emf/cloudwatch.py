@@ -96,6 +96,8 @@ class AmazonCloudWatchEMFProvider(BaseProvider):
         self.metadata_set = metadata_set if metadata_set is not None else {}
         self.timestamp: int | None = None
         self.dimension_sets: list[dict[str, str]] = []  # Store multiple dimension sets
+        # Metrics already flushed by add_metric. A set, so Metrics() instances can share it like metric_set
+        self._flushed_metrics: set[str] = set()
 
         self._metric_units = [unit.value for unit in MetricUnit]
         self._metric_unit_valid_options = list(MetricUnit.__members__)
@@ -189,6 +191,7 @@ class AmazonCloudWatchEMFProvider(BaseProvider):
 
             # clear metric set only as opposed to metrics and dimensions set
             # since we could have more than 100 metrics
+            self._flushed_metrics.update(self.metric_set)
             self.metric_set.clear()
 
     def serialize_metric_set(
@@ -467,6 +470,7 @@ class AmazonCloudWatchEMFProvider(BaseProvider):
         self.dimension_set.clear()
         self.dimension_sets.clear()
         self.metadata_set.clear()
+        self._flushed_metrics.clear()
         self.timestamp = None
         self.set_default_dimensions(**self.default_dimensions)
 
@@ -481,7 +485,9 @@ class AmazonCloudWatchEMFProvider(BaseProvider):
             raise exception if no metrics are emitted, by default False
         """
         try:
-            if not raise_on_empty_metrics and not self.metric_set:
+            if self._flushed_metrics and not self.metric_set:
+                logger.debug("All metrics were already flushed")
+            elif not raise_on_empty_metrics and not self.metric_set:
                 warnings.warn(
                     "No application metrics to publish. The cold-start metric may be published if enabled. "
                     "If application metrics should never be empty, consider using 'raise_on_empty_metrics'",
