@@ -50,6 +50,13 @@ def test_s3_trigger_event():
     assert parsed_event.object_key == s3_raw["object"]["key"]
 
 
+def test_s3_object_size_is_none_for_delete_event():
+    raw_event = load_event("s3EventDeleteObject.json")
+    parsed_event = S3Event(raw_event)
+
+    assert parsed_event.record.s3.get_object.size is None
+
+
 def test_s3_key_unquote_plus():
     tricky_name = "foo name+value"
     event_dict = {"Records": [{"s3": {"object": {"key": quote_plus(tricky_name)}}}]}

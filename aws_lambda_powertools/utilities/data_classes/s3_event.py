@@ -177,9 +177,10 @@ class S3Object(DictWrapper):
         return self["key"]
 
     @property
-    def size(self) -> int:
-        """Object byte size"""
-        return int(self["size"])
+    def size(self) -> int | None:
+        """Object byte size. Object deletion event doesn't contain size."""
+        size = self.get("size")
+        return None if size is None else int(size)
 
     @property
     def etag(self) -> str:
