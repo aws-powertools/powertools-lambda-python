@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 import pytest
 
 from aws_lambda_powertools.utilities.parser import BaseModel, ValidationError, envelopes, parse
@@ -130,3 +132,30 @@ def test_kinesis_stream_event_with_cloud_watch_logs_data_fails_using_envelope():
     # THEN a ValueError should be thrown
     with pytest.raises(ValueError):
         envelopes.KinesisDataStreamEnvelope().parse(raw_event, CloudWatchLogsDecode)
+
+
+def test_kinesis_tumbling_window_event():
+    raw_event = load_event("kinesisStreamTumblingWindowEvent.json")
+    parsed_event = KinesisDataStreamModel(**raw_event)
+
+    assert len(parsed_event.Records) == 1
+    assert parsed_event.window is not None
+    assert parsed_event.window.start == datetime(2020, 12, 9, 7, 4, tzinfo=timezone.utc)
+    assert parsed_event.window.end == datetime(2020, 12, 9, 7, 6, tzinfo=timezone.utc)
+    assert parsed_event.state == {"1": 282, "2": 715}
+    assert parsed_event.shardId == "shardId-000000000006"
+    assert parsed_event.eventSourceARN == "arn:aws:kinesis:us-east-1:123456789012:stream/lambda-stream"
+    assert parsed_event.isFinalInvokeForWindow is False
+    assert parsed_event.isWindowTerminatedEarly is False
+
+
+def test_kinesis_event_without_tumbling_window():
+    raw_event = load_event("kinesisStreamEventOneRecord.json")
+    parsed_event = KinesisDataStreamModel(**raw_event)
+
+    assert parsed_event.window is None
+    assert parsed_event.state is None
+    assert parsed_event.shardId is None
+    assert parsed_event.eventSourceARN is None
+    assert parsed_event.isFinalInvokeForWindow is None
+    assert parsed_event.isWindowTerminatedEarly is None

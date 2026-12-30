@@ -7,6 +7,7 @@ from aws_lambda_powertools.utilities.data_classes.api_gateway_authorizer_event i
     APIGatewayAuthorizerResponse,
     APIGatewayAuthorizerTokenEvent,
     HttpVerb,
+    parse_api_gateway_arn,
 )
 
 
@@ -273,3 +274,30 @@ def test_parse_api_gateway_arn_with_resource():
     response = authorizer_policy.asdict()
 
     assert mock_event["methodArn"] == response["policyDocument"]["Statement"][0]["Resource"][0]
+
+
+@pytest.mark.parametrize("partition", ["aws", "aws-cn", "aws-us-gov"])
+def test_authorizer_response_from_route_arn_keeps_partition(partition):
+    # GIVEN a method ARN from a non-commercial partition
+    arn = f"arn:{partition}:execute-api:cn-north-1:123456789012:api123/prod/GET/orders"
+
+    # WHEN the response is built with from_route_arn
+    builder = APIGatewayAuthorizerResponse.from_route_arn(arn, principal_id="foo")
+    builder.allow_route(http_method="GET", resource="/orders")
+
+    # THEN the policy resource is the ARN API Gateway sent, partition included
+    assert builder.asdict()["policyDocument"]["Statement"][0]["Resource"] == [arn]
+
+
+def test_parse_api_gateway_arn_with_colon_in_resource():
+    arn = "arn:aws:execute-api:us-west-1:123456789:ymy8tbxw7b/prod/POST/v1/models/m1:predict"
+
+    assert parse_api_gateway_arn(arn).resource == "v1/models/m1:predict"
+
+
+def test_authorizer_response_allow_route_with_colon(builder: APIGatewayAuthorizerResponse):
+    builder.allow_route(http_method="POST", resource="/v1/models/m1:predict")
+
+    assert builder.asdict()["policyDocument"]["Statement"][0]["Resource"] == [
+        "arn:aws:execute-api:us-west-1:123456789:fantom/dev/POST/v1/models/m1:predict",
+    ]

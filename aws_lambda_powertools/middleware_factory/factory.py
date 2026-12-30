@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import functools
-import inspect
 import logging
-import os
 from typing import TYPE_CHECKING, Any
 
 from aws_lambda_powertools.middleware_factory.exceptions import MiddlewareInvalidArgumentError
 from aws_lambda_powertools.shared import constants
-from aws_lambda_powertools.shared.functions import resolve_truthy_env_var_choice
+from aws_lambda_powertools.shared.functions import resolve_bool_env_var
 from aws_lambda_powertools.tracing import Tracer
 
 logger = logging.getLogger(__name__)
@@ -111,10 +109,8 @@ def lambda_handler_decorator(decorator: Callable | None = None, trace_execution:
     if decorator is None:
         return functools.partial(lambda_handler_decorator, trace_execution=trace_execution)
 
-    trace_execution = resolve_truthy_env_var_choice(
-        env=os.getenv(constants.MIDDLEWARE_FACTORY_TRACE_ENV, "false"),
-        choice=trace_execution,
-    )
+    if trace_execution is None:
+        trace_execution = resolve_bool_env_var(constants.MIDDLEWARE_FACTORY_TRACE_ENV, default=False)
 
     @functools.wraps(decorator)
     def final_decorator(func: Callable | None = None, **kwargs: Any):
@@ -122,7 +118,8 @@ def lambda_handler_decorator(decorator: Callable | None = None, trace_execution:
         if func is None:
             return functools.partial(final_decorator, **kwargs)
 
-        if not inspect.isfunction(func):
+        # Any callable is a handler (a function, app.resolve, a callable instance, a functools.partial)
+        if not callable(func):
             # @custom_middleware(True) vs @custom_middleware(log_event=True)
             raise MiddlewareInvalidArgumentError(
                 f"Only keyword arguments is supported for middlewares: {decorator.__qualname__} received {func}",  # type: ignore # noqa: E501

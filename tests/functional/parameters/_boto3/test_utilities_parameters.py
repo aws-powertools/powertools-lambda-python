@@ -5,6 +5,7 @@ import json
 import random
 import string
 import uuid
+import warnings
 from datetime import datetime, timedelta
 from io import BytesIO
 from typing import Any
@@ -833,6 +834,58 @@ def test_ssm_provider_set_parameter_invalidates_cached_value(mock_name, mock_val
 
         # THEN the next read must hit SSM again and return the new value
         assert provider.get(mock_name) == new_value
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
+@pytest.mark.parametrize("value", [["a.example.com", "b.example.com"], "a.example.com,b.example.com"])
+def test_ssm_provider_set_parameter_string_list(mock_name, mock_version, config, value):
+    """
+    Test SSMProvider.set() with parameter_type="StringList" sends a comma separated string for a list or a string
+    """
+    # GIVEN a SSMProvider instance
+    provider = parameters.SSMProvider(boto_config=config)
+
+    # Stub the boto3 client, so botocore validates the request
+    stubber = stub.Stubber(provider.client)
+    response = {"Version": mock_version, "Tier": "Standard"}
+    expected_params = {
+        "Name": mock_name,
+        "Value": "a.example.com,b.example.com",
+        "Type": "StringList",
+        "Overwrite": False,
+        "Description": "",
+        "Tier": "Standard",
+    }
+    stubber.add_response("put_parameter", response, expected_params)
+    stubber.activate()
+
+    try:
+        # WHEN setting a StringList parameter
+        result = provider.set(name=mock_name, value=value, parameter_type="StringList")
+
+        # THEN SSM receives the items joined by commas
+        assert result == response
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
+def test_ssm_provider_set_parameter_string_list_item_with_comma(mock_name, config):
+    """
+    Test SSMProvider.set() with parameter_type="StringList" rejects a list item that contains a comma
+    """
+    # GIVEN a SSMProvider instance and no SSM call expected
+    provider = parameters.SSMProvider(boto_config=config)
+    stubber = stub.Stubber(provider.client)
+    stubber.activate()
+
+    try:
+        # WHEN a list item contains a comma, which SSM would read as two items
+        # THEN raise SetParameterError before calling SSM
+        with pytest.raises(parameters.exceptions.SetParameterError, match="cannot contain a comma"):
+            provider.set(name=mock_name, value=["a,b", "c"], parameter_type="StringList")
         stubber.assert_no_pending_responses()
     finally:
         stubber.deactivate()
@@ -4329,6 +4382,51 @@ def test_secrets_provider_get_multiple_with_pagination(config):
         stubber.deactivate()
 
 
+def test_secrets_provider_get_multiple_sends_at_most_ten_names_per_filter(config):
+    """
+    Test SecretsProvider.get_multiple() splits more than 10 names across requests,
+    since BatchGetSecretValue accepts at most 10 values in a filter
+    """
+    # GIVEN a SecretsProvider instance and 12 secret names, plus a caller filter
+    provider = parameters.SecretsProvider(boto_config=config)
+    secret_names = [f"secret-{i:02d}" for i in range(12)]
+    caller_filter = {"Key": "tag-key", "Values": ["team"]}
+
+    def response_for(names):
+        return {
+            "SecretValues": [
+                {
+                    "ARN": f"arn:aws:secretsmanager:us-east-1:132456789012:secret/{name}",
+                    "Name": name,
+                    "SecretString": f"value-of-{name}",
+                    "CreatedDate": datetime(2015, 1, 1),
+                }
+                for name in names
+            ],
+            "Errors": [],
+        }
+
+    # THEN the names go out in groups of 10, each request keeping the caller's filter
+    stubber = stub.Stubber(provider.client)
+    for group in (secret_names[:10], secret_names[10:]):
+        stubber.add_response(
+            "batch_get_secret_value",
+            response_for(group),
+            {"Filters": [caller_filter, {"Key": "name", "Values": group}]},
+        )
+    stubber.activate()
+
+    try:
+        # WHEN calling get_multiple
+        result = provider.get_multiple(secret_names, Filters=[caller_filter])
+
+        # THEN all 12 secrets are returned
+        assert result == {name: f"value-of-{name}" for name in secret_names}
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
 def test_secrets_provider_get_multiple_with_errors(config):
     """
     Test SecretsProvider.get_multiple() with some secrets failing
@@ -4816,4 +4914,123 @@ def test_secrets_provider_get_multiple_only_prefix_matches(config):
         with pytest.raises(GetSecretError, match="No secrets found matching the provided names"):
             provider.get_multiple(["db"])
         assert not provider.store
+        stubber.assert_no_pending_responses()
+
+
+SSM_DECRYPT_PARAM_PATH = "/app"
+SSM_DECRYPT_PARAM_NAME = "/app/param"
+SSM_DECRYPT_PARAM_VALUE = "value"
+SSM_DECRYPT_ENTRY_POINTS = [
+    "SSMProvider.get",
+    "SSMProvider.get_multiple",
+    "SSMProvider.get_parameters_by_name",
+    "get_parameter",
+    "get_parameters",
+    "get_parameters_by_name",
+]
+
+
+def stub_ssm_lookup(stubber: stub.Stubber, entry_point: str, decrypt: bool) -> None:
+    if entry_point in ("SSMProvider.get", "get_parameter"):
+        response = {
+            "Parameter": {
+                "Name": SSM_DECRYPT_PARAM_NAME,
+                "Type": "String",
+                "Value": SSM_DECRYPT_PARAM_VALUE,
+                "Version": 1,
+            },
+        }
+        stubber.add_response("get_parameter", response, {"Name": SSM_DECRYPT_PARAM_NAME, "WithDecryption": decrypt})
+    elif entry_point in ("SSMProvider.get_multiple", "get_parameters"):
+        response = {
+            "Parameters": [
+                {"Name": SSM_DECRYPT_PARAM_NAME, "Type": "String", "Value": SSM_DECRYPT_PARAM_VALUE, "Version": 1},
+            ],
+        }
+        expected_params = {"Path": SSM_DECRYPT_PARAM_PATH, "WithDecryption": decrypt, "Recursive": stub.ANY}
+        stubber.add_response("get_parameters_by_path", response, expected_params)
+    else:
+        expected_params = {"Names": [SSM_DECRYPT_PARAM_NAME]}
+        if decrypt:
+            expected_params["WithDecryption"] = True
+        response = build_get_parameters_stub({SSM_DECRYPT_PARAM_NAME: SSM_DECRYPT_PARAM_VALUE})
+        stubber.add_response("get_parameters", response, expected_params)
+
+
+def call_ssm_lookup(monkeypatch, provider: SSMProvider, entry_point: str, **kwargs) -> Any:
+    monkeypatch.setitem(parameters.base.DEFAULT_PROVIDERS, "ssm", provider)
+    calls = {
+        "SSMProvider.get": lambda: provider.get(SSM_DECRYPT_PARAM_NAME, **kwargs),
+        "SSMProvider.get_multiple": lambda: provider.get_multiple(SSM_DECRYPT_PARAM_PATH, **kwargs),
+        "SSMProvider.get_parameters_by_name": lambda: provider.get_parameters_by_name(
+            parameters={SSM_DECRYPT_PARAM_NAME: {}},
+            **kwargs,
+        ),
+        "get_parameter": lambda: parameters.get_parameter(SSM_DECRYPT_PARAM_NAME, **kwargs),
+        "get_parameters": lambda: parameters.get_parameters(SSM_DECRYPT_PARAM_PATH, **kwargs),
+        "get_parameters_by_name": lambda: parameters.get_parameters_by_name(
+            parameters={SSM_DECRYPT_PARAM_NAME: {}},
+            **kwargs,
+        ),
+    }
+    return calls[entry_point]()
+
+
+@pytest.mark.parametrize("entry_point", SSM_DECRYPT_ENTRY_POINTS)
+@pytest.mark.parametrize("env_value", ["", "maybe"])
+def test_ssm_lookup_with_invalid_decrypt_env_var_warns_and_does_not_decrypt(
+    monkeypatch,
+    config,
+    entry_point,
+    env_value,
+):
+    # GIVEN POWERTOOLS_PARAMETERS_SSM_DECRYPT is set to an empty or invalid value
+    monkeypatch.setenv("POWERTOOLS_PARAMETERS_SSM_DECRYPT", env_value)
+    provider = SSMProvider(boto_config=config)
+
+    # WHEN a parameter is fetched without an explicit decrypt argument
+    with stub.Stubber(provider.client) as stubber:
+        stub_ssm_lookup(stubber, entry_point, decrypt=False)
+        with pytest.warns(PowertoolsUserWarning, match="POWERTOOLS_PARAMETERS_SSM_DECRYPT"):
+            value = call_ssm_lookup(monkeypatch, provider, entry_point)
+
+        # THEN the lookup succeeds without decryption
+        stubber.assert_no_pending_responses()
+
+    assert SSM_DECRYPT_PARAM_VALUE in (value if isinstance(value, str) else list(value.values()))
+
+
+@pytest.mark.parametrize("entry_point", SSM_DECRYPT_ENTRY_POINTS)
+@pytest.mark.parametrize("env_value, expected_decrypt", [("true", True), ("1", True), ("false", False), ("0", False)])
+def test_ssm_lookup_with_valid_decrypt_env_var(monkeypatch, config, entry_point, env_value, expected_decrypt):
+    # GIVEN POWERTOOLS_PARAMETERS_SSM_DECRYPT is set to a valid boolean value
+    monkeypatch.setenv("POWERTOOLS_PARAMETERS_SSM_DECRYPT", env_value)
+    provider = SSMProvider(boto_config=config)
+
+    # WHEN a parameter is fetched without an explicit decrypt argument
+    with stub.Stubber(provider.client) as stubber:
+        stub_ssm_lookup(stubber, entry_point, decrypt=expected_decrypt)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", PowertoolsUserWarning)
+            call_ssm_lookup(monkeypatch, provider, entry_point)
+
+        # THEN decryption follows the environment variable, with no warning
+        stubber.assert_no_pending_responses()
+
+
+@pytest.mark.parametrize("entry_point", SSM_DECRYPT_ENTRY_POINTS)
+@pytest.mark.parametrize("decrypt", [True, False])
+def test_ssm_lookup_explicit_decrypt_wins_over_invalid_decrypt_env_var(monkeypatch, config, entry_point, decrypt):
+    # GIVEN POWERTOOLS_PARAMETERS_SSM_DECRYPT is set to an invalid value
+    monkeypatch.setenv("POWERTOOLS_PARAMETERS_SSM_DECRYPT", "maybe")
+    provider = SSMProvider(boto_config=config)
+
+    # WHEN a parameter is fetched with an explicit decrypt argument
+    with stub.Stubber(provider.client) as stubber:
+        stub_ssm_lookup(stubber, entry_point, decrypt=decrypt)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", PowertoolsUserWarning)
+            call_ssm_lookup(monkeypatch, provider, entry_point, decrypt=decrypt)
+
+        # THEN the explicit argument is used and the environment variable is not read
         stubber.assert_no_pending_responses()

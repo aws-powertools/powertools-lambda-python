@@ -360,6 +360,24 @@ class CachePersistenceLayer(BasePersistenceLayer):
 
         return self._item_to_data_record(idempotency_key, item)
 
+    def _is_orphan_record(self, data_record: DataRecord) -> bool:
+        """Whether a stored record may be overwritten as an orphan.
+
+        A record is not an orphan when it is COMPLETED and not expired, or
+        INPROGRESS with an in-progress expiry in the future. An INPROGRESS
+        record without an in-progress expiry cannot be distinguished from an
+        active invocation, so it is not an orphan either (fail closed until
+        the record TTL expires, consistent with the DynamoDB persistence layer).
+        """
+        if data_record.status == STATUS_CONSTANTS["COMPLETED"] and not data_record.is_expired:
+            return False
+        if data_record.status == STATUS_CONSTANTS["INPROGRESS"] and (
+            data_record.in_progress_expiry_timestamp is None
+            or data_record.in_progress_expiry_timestamp > int(dt.datetime.now().timestamp() * 1000)
+        ):
+            return False
+        return True
+
     def _put_in_progress_record(self, data_record: DataRecord) -> None:
         item: dict[str, Any] = {
             "name": data_record.idempotency_key,
@@ -375,7 +393,6 @@ class CachePersistenceLayer(BasePersistenceLayer):
         if self.payload_validation_enabled:
             item["mapping"][self.validation_key_attr] = data_record.payload_hash
 
-        now = dt.datetime.now()
         try:
             # |     LOCKED     |         RETRY if status = "INPROGRESS"                |     RETRY
             # |----------------|-------------------------------------------------------|-------------> .... (time)
@@ -416,24 +433,10 @@ class CachePersistenceLayer(BasePersistenceLayer):
                     "save_inprogress and get_record return inconsistent results.",
                 ) from exc
 
-            # If the status of the idempotency record is 'COMPLETED' and the record has not expired
-            # (i.e., the expiry timestamp is greater than the current timestamp), then a valid completed
-            # record exists. We raise an error to prevent duplicate processing of a request that has already
-            # been completed successfully.
-            if idempotency_record.status == STATUS_CONSTANTS["COMPLETED"] and not idempotency_record.is_expired:
-                raise IdempotencyItemAlreadyExistsError
-
-            # If the idempotency record has a status of 'INPROGRESS' and has a valid in_progress_expiry_timestamp
-            # (meaning the timestamp is greater than the current timestamp in milliseconds), then we have encountered
-            # a valid in-progress record. This indicates that another process is currently handling the request, and
-            # to maintain idempotency, we raise an error to prevent concurrent processing of the same request.
-            #
-            # Without an in-progress expiry, we cannot safely distinguish an active invocation from a timed-out one.
-            # Fail closed until the record TTL expires, consistent with the DynamoDB persistence layer.
-            if idempotency_record.status == STATUS_CONSTANTS["INPROGRESS"] and (
-                idempotency_record.in_progress_expiry_timestamp is None
-                or idempotency_record.in_progress_expiry_timestamp > int(now.timestamp() * 1000)
-            ):
+            # A completed (unexpired) or actively in-progress record means another
+            # invocation owns this key. Raise to prevent duplicate processing or
+            # concurrent execution of the same request.
+            if not self._is_orphan_record(idempotency_record):
                 raise IdempotencyItemAlreadyExistsError
 
             # Reaching this point indicates that the idempotency record found is an orphan record. An orphan record is
@@ -448,6 +451,17 @@ class CachePersistenceLayer(BasePersistenceLayer):
             # also be trying to handle the same orphan record. Once the lock is acquired, we set a new value
             # for the idempotency record in Cache with the appropriate time-to-live (TTL).
             with self._acquire_lock(name=item["name"]):
+                # Re-read under the lock: another caller may have recovered and
+                # completed the record after we first read it, e.g. when this
+                # caller stalled past the lock TTL before resuming (#8974).
+                # Only overwrite if it is still an orphan. A missing or
+                # corrupted record remains recoverable under the lock, as before.
+                try:
+                    current_record = self._get_record(data_record.idempotency_key)
+                except (IdempotencyItemNotFoundError, IdempotencyPersistenceConsistencyError):
+                    current_record = None
+                if current_record is not None and not self._is_orphan_record(current_record):
+                    raise IdempotencyItemAlreadyExistsError
                 self.client.set(name=item["name"], value=encoded_item, ex=ttl)
 
             # Not removing the lock here serves as a safeguard against race conditions,

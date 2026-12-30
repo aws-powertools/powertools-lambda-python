@@ -32,6 +32,10 @@ on:
         description: Deployment environment
         type: string
         required: true
+      partition:
+        description: Partition to verify, China or GovCloud
+        type: string
+        required: true
       version:
         description: Layer version to verify
         type: string
@@ -58,16 +62,20 @@ jobs:
         name: Partition (China)
         if: ${{ inputs.partition == 'China' }}
         run: |
-          echo regions='["cn-north-1"]'>> "$GITHUB_OUTPUT"
-          echo partition='aws-cn'>> "$GITHUB_OUTPUT"
-          echo aud='sts.amazonaws.com.cn'>> "$GITHUB_OUTPUT"
+          {
+            echo regions='["cn-north-1"]'
+            echo partition='aws-cn'
+            echo aud='sts.amazonaws.com.cn'
+          } >> "$GITHUB_OUTPUT"
       - id: regions_govcloud
         name: Partition (GovCloud)
         if: ${{ inputs.partition == 'GovCloud' }}
         run: |
-          echo regions='["us-gov-east-1", "us-gov-west-1"]'>> "$GITHUB_OUTPUT"
-          echo partition='aws-us-gov'>> "$GITHUB_OUTPUT"
-          echo aud='sts.amazonaws.com'>> "$GITHUB_OUTPUT"
+          {
+            echo regions='["us-gov-east-1", "us-gov-west-1"]'
+            echo partition='aws-us-gov'
+            echo aud='sts.amazonaws.com'
+          } >> "$GITHUB_OUTPUT"
   commercial:
     runs-on: ubuntu-latest
     permissions:
@@ -75,6 +83,7 @@ jobs:
       contents: read
     environment: Prod (Readonly)
     strategy:
+      fail-fast: false
       matrix:
         layer:
           # Python 3.9 remains here to verify its final layer version.
@@ -84,12 +93,13 @@ jobs:
           - AWSLambdaPowertoolsPythonV3-python312
           - AWSLambdaPowertoolsPythonV3-python313
           - AWSLambdaPowertoolsPythonV3-python314
+          - AWSLambdaPowertoolsPythonV3-python315
         arch:
           - arm64
           - x86_64
     steps:
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets.AWS_IAM_ROLE }}
           aws-region: us-east-1
@@ -120,41 +130,48 @@ jobs:
     # Environment should interperlate as "GovCloud Prod" or "China Beta"
     environment: ${{ inputs.partition }} ${{ inputs.environment }}
     strategy:
+      fail-fast: false
       matrix:
         region: ${{ fromJson(needs.setup.outputs.regions) }}
         layer:
-          # Python 3.9 remains here to verify its final layer version.
+          # Python 3.9 remains here to verify its final layer version (27 in China; skipped in GovCloud, see the steps).
           - AWSLambdaPowertoolsPythonV3-python39
           - AWSLambdaPowertoolsPythonV3-python310
           - AWSLambdaPowertoolsPythonV3-python311
           - AWSLambdaPowertoolsPythonV3-python312
           - AWSLambdaPowertoolsPythonV3-python313
           - AWSLambdaPowertoolsPythonV3-python314
+          - AWSLambdaPowertoolsPythonV3-python315
         arch:
           - arm64
           - x86_64
     steps:
       - name: Download Metadata
+        if: ${{ !(matrix.layer == 'AWSLambdaPowertoolsPythonV3-python39' && inputs.partition == 'GovCloud') }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ matrix.layer }}-${{ matrix.arch }}.json
       - id: transform
+        if: ${{ !(matrix.layer == 'AWSLambdaPowertoolsPythonV3-python39' && inputs.partition == 'GovCloud') }}
         run: |
           echo 'CONVERTED_REGION=${{ matrix.region }}' | tr 'a-z\-' 'A-Z_' >> "$GITHUB_OUTPUT"
       - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: ${{ !(matrix.layer == 'AWSLambdaPowertoolsPythonV3-python39' && inputs.partition == 'GovCloud') }}
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ secrets[format('IAM_ROLE_{0}', steps.transform.outputs.CONVERTED_REGION)] }}
           aws-region: ${{ matrix.region}}
           mask-aws-account-id: true
           audience: ${{ needs.setup.outputs.aud }}
       - id: partition_version
+        if: ${{ !(matrix.layer == 'AWSLambdaPowertoolsPythonV3-python39' && inputs.partition == 'GovCloud') }}
         name: Partition Layer Version
         env:
           VERSION: ${{ matrix.layer == 'AWSLambdaPowertoolsPythonV3-python39' && '27' || inputs.partition_version || inputs.version }}
         run: |
           echo "partition_version=$VERSION" >> "$GITHUB_OUTPUT"
       - name: Verify Layer
+        if: ${{ !(matrix.layer == 'AWSLambdaPowertoolsPythonV3-python39' && inputs.partition == 'GovCloud') }}
         run: |
           export layer_output='${{ matrix.layer }}-${{ matrix.arch }}-${{matrix.region}}.json'
           aws --region ${{ matrix.region}} lambda get-layer-version-by-arn --arn "arn:${{ needs.setup.outputs.partition }}:lambda:${{ matrix.region}}:${{ secrets[format('AWS_ACCOUNT_{0}', steps.transform.outputs.CONVERTED_REGION)] }}:layer:${{ matrix.layer }}-${{ matrix.arch }}:${{ steps.partition_version.outputs.partition_version }}" > $layer_output

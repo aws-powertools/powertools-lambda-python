@@ -122,6 +122,38 @@ def test_with_json_message(stdout, service_name):
     assert msg == log_dict["message"]
 
 
+@pytest.mark.parametrize("msg", ["null", "true", "123", "1e3", '"quoted"', "NaN"])
+def test_with_json_scalar_string_message_stays_string(stdout, service_name, msg):
+    # GIVEN a logger with default settings
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN logging a string that is also a valid JSON scalar
+    logger.info(msg)
+
+    # THEN the message is kept as the original string
+    log_dict = json.loads(stdout.getvalue())
+    assert log_dict["message"] == msg
+
+
+@pytest.mark.parametrize(
+    "msg, expected",
+    [
+        ('{"order_id": 123, "items": ["a", "b"]}', {"order_id": 123, "items": ["a", "b"]}),
+        ('["a", "b"]', ["a", "b"]),
+    ],
+)
+def test_with_json_object_or_array_string_message_is_decoded(stdout, service_name, msg, expected):
+    # GIVEN a logger with default settings
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN logging a string that is a JSON object or array
+    logger.info(msg)
+
+    # THEN the message is decoded into structured output
+    log_dict = json.loads(stdout.getvalue())
+    assert log_dict["message"] == expected
+
+
 def test_with_unserializable_value_in_message(stdout, service_name):
     logger = Logger(service=service_name, level="DEBUG", stream=stdout)
 
@@ -291,6 +323,29 @@ def test_log_dict_xray_is_not_present_when_explicitly_disabled(
     assert "xray_trace_id" not in log_dict
 
 
+def test_log_dict_task_name_is_not_present_when_inside_asyncio_task(
+    stdout,
+    service_name,
+):
+    # GIVEN Logger is initialized
+    logger = Logger(
+        service=service_name,
+        stream=stdout,
+    )
+
+    # WHEN logging a message inside an asyncio task
+    async def task():
+        logger.info("in asyncio task")
+
+    asyncio.run(task())
+
+    # THEN the logs should not contain the taskName key
+    logs = capture_logging_output(stdout)
+
+    assert logs[0].get("message") == "in asyncio task"
+    assert "taskName" not in logs[0]
+
+
 def test_log_custom_std_log_attribute(stdout, service_name):
     # GIVEN a logger where we have a standard log attr process
     # https://docs.python.org/3/library/logging.html#logrecord-attributes
@@ -395,6 +450,34 @@ def test_logger_logs_stack_trace_with_formatter_default_value(service_name, stdo
     handler({}, lambda_context)
     log = capture_logging_output(stdout)[0]
     assert "stack_trace" in log
+
+
+def test_logger_logs_stack_info_when_requested(service_name, stdout):
+    # GIVEN a Logger instance
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN logging with stack_info=True
+    def charge():
+        logger.info("charging", stack_info=True)
+
+    charge()
+
+    # THEN the call stack is included under "stack_info", as the standard library prints it
+    log = capture_logging_output(stdout)[0]
+    assert log["stack_info"].startswith("Stack (most recent call last):")
+    assert "in charge" in log["stack_info"]
+
+
+def test_logger_omits_stack_info_by_default(service_name, stdout):
+    # GIVEN a Logger instance
+    logger = Logger(service=service_name, stream=stdout)
+
+    # WHEN logging without stack_info
+    logger.info("charging")
+
+    # THEN no "stack_info" key is added
+    log = capture_logging_output(stdout)[0]
+    assert "stack_info" not in log
 
 
 def test_logger_logs_stack_trace_with_formatter_non_default_value(service_name, stdout):

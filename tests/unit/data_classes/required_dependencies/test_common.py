@@ -57,3 +57,10 @@ def test_case_insensitive_dict_merge_rejects_non_mapping():
 
     with pytest.raises(TypeError):
         [("X-Trace-Id", "abc")] | headers
+
+
+def test_case_insensitive_dict_ne_matches_eq_semantics():
+    headers = CaseInsensitiveDict({"Content-Type": "application/json"})
+
+    assert headers == {"Content-Type": "application/json"}
+    assert not headers != {"Content-Type": "application/json"}

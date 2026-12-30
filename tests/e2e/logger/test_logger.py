@@ -150,7 +150,7 @@ def test_multiple_logger_instances(multiple_logger_instances_fn, multiple_logger
 
 
 @pytest.mark.xdist_group(name="logger")
-@pytest.mark.parametrize("tz", ["US/Eastern", "UTC", "Asia/Shanghai"])
+@pytest.mark.parametrize("tz", ["America/New_York", "UTC", "Asia/Shanghai"])
 @pytest.mark.parametrize("datefmt", ["%z", None])
 def test_lambda_tz_with_utc(tz_handler_fn, tz_handler_fn_arn, tz, datefmt):
     # GIVEN: UTC is set to True, indicating that the Lambda function must use UTC.
@@ -179,7 +179,7 @@ def test_lambda_tz_with_utc(tz_handler_fn, tz_handler_fn_arn, tz, datefmt):
 
 
 @pytest.mark.xdist_group(name="logger")
-@pytest.mark.parametrize("tz", ["US/Eastern", "UTC", "Asia/Shanghai"])
+@pytest.mark.parametrize("tz", ["America/New_York", "UTC", "Asia/Shanghai"])
 @pytest.mark.parametrize("datefmt", ["%z", None])
 def test_lambda_tz_without_utc(tz_handler_fn, tz_handler_fn_arn, tz, datefmt):
     # GIVEN: UTC is set to False, indicating that the Lambda function should not use UTC.

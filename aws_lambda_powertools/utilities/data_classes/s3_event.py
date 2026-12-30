@@ -33,8 +33,8 @@ class S3EventNotificationEventBridgeBucket(DictWrapper):
 class S3EventBridgeNotificationObject(DictWrapper):
     @property
     def key(self) -> str:
-        """Object key"""
-        return unquote_plus(self["key"])
+        """Object key. Unlike S3 Event Notifications, EventBridge events carry the key without URL encoding."""
+        return self["key"]
 
     @property
     def size(self) -> int | None:
@@ -47,9 +47,9 @@ class S3EventBridgeNotificationObject(DictWrapper):
         return self.get("etag") or ""
 
     @property
-    def version_id(self) -> str:
-        """Object version ID"""
-        return self["version-id"]
+    def version_id(self) -> str | None:
+        """Object version ID. Not present if the bucket is not versioning-enabled."""
+        return self.get("version-id")
 
     @property
     def sequencer(self) -> str:

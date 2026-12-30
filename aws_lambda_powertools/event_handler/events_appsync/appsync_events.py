@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import logging
 import warnings
 from typing import TYPE_CHECKING, Any
@@ -127,14 +126,15 @@ class AppSyncEventsResolver(Router):
         >>>     return events.resolve(event, context)
         """
 
-        self._setup_context(event, context)
+        try:
+            self._setup_context(event, context)
 
-        if self.current_event.info.operation == "PUBLISH":
-            response = self._publish_events(payload=self.current_event.events)
-        else:
-            response = self._subscribe_events()
-
-        self.clear_context()
+            if self.current_event.info.operation == "PUBLISH":
+                response = self._publish_events(payload=self.current_event.events)
+            else:
+                response = self._subscribe_events()
+        finally:
+            self.clear_context()
 
         return response
 
@@ -198,6 +198,9 @@ class AppSyncEventsResolver(Router):
             return self._process_publish_event_sync_resolver(resolver)
 
         if async_resolver:
+            # Imported here so that functions without async resolvers don't load it
+            import asyncio
+
             logger.debug(f"Found async resolver: {async_resolver}")
             return asyncio.run(self._call_publish_event_async_resolver(async_resolver))
 
@@ -304,6 +307,8 @@ class AppSyncEventsResolver(Router):
                 raise
             except Exception as error:
                 return {"error": self._format_error_response(error)}
+
+        import asyncio
 
         response_async: list = []
 

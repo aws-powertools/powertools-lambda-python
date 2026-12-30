@@ -160,7 +160,7 @@ By default, we will use `APIGatewayRestResolver` throughout the documentation. Y
 | **[`ALBResolver`](#application-load-balancer)**         | Amazon Application Load Balancer (ALB) |
 | **[`LambdaFunctionUrlResolver`](#lambda-function-url)** | AWS Lambda Function URL                |
 | **[`VPCLatticeResolver`](#vpc-lattice)**                | Amazon VPC Lattice                     |
-| **[`HttpResolverLocal`](#http-resolver-asgi)**         | ASGI-compatible resolver               |
+| **[`HttpResolver`](#http-resolver-asgi)**              | ASGI-compatible resolver, also for [Lambda Web Functions](../../lambda-features/web-functions.md) |
 
 #### Response auto-serialization
 
@@ -3719,9 +3719,9 @@ This will enable full tracebacks errors in the response, print request and respo
 
 > **Danger**
 
-This might reveal sensitive information in your logs, use it sparingly.
+Debug mode prints every request and response in full, including headers such as `Authorization` and `Cookie`, so credentials end up in your logs.
 
-It's best to use for local development only!
+`debug=True` and `POWERTOOLS_DEV` are for local development only. Do not enable either in a deployed stage.
 
 ```python title="Enabling debug mode"
 import requests

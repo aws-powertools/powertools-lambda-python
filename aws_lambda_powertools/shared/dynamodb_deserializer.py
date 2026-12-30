@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from decimal import Clamped, Context, Decimal, Inexact, Overflow, Rounded, Underflow
 from typing import TYPE_CHECKING, Any
 
@@ -18,6 +19,12 @@ DYNAMODB_CONTEXT = Context(
 # Allow removing trailing zeros, but reject any loss of precision.
 _NORMALIZE_CONTEXT = Context(prec=38)
 _NORMALIZE_CONTEXT.traps[Inexact] = True
+
+# Method names for the type descriptors DynamoDB sends, so they are not rebuilt for every value
+_DESERIALIZER_NAMES = {
+    dynamodb_type: f"_deserialize_{dynamodb_type.lower()}"
+    for dynamodb_type in ("NULL", "BOOL", "N", "S", "B", "NS", "SS", "BS", "L", "M")
+}
 
 
 class TypeDeserializer:
@@ -66,7 +73,8 @@ class TypeDeserializer:
         """
 
         dynamodb_type = list(value.keys())[0]
-        deserializer: Callable | None = getattr(self, f"_deserialize_{dynamodb_type}".lower(), None)
+        name = _DESERIALIZER_NAMES.get(dynamodb_type) or f"_deserialize_{dynamodb_type}".lower()
+        deserializer: Callable | None = getattr(self, name, None)
         if deserializer is None:
             raise TypeError(f"Dynamodb type {dynamodb_type} is not supported")
 
@@ -84,7 +92,8 @@ class TypeDeserializer:
             return DYNAMODB_CONTEXT.create_decimal(0)
 
         number = Decimal(value)
-        if len(number.as_tuple().digits) > 38:
+        # A string of up to 38 characters cannot hold more than 38 digits
+        if (type(value) is not str or len(value) > 38) and len(number.as_tuple().digits) > 38:
             # See: https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/HowItWorks.NamingRulesDataTypes.html#HowItWorks.DataTypes.Number
             # Trailing zeros don't count towards the 38 digits of precision, so move them
             # into the exponent. Cutting characters off the string would change the value.
@@ -95,7 +104,10 @@ class TypeDeserializer:
     def _deserialize_s(self, value: str) -> str:
         return value
 
-    def _deserialize_b(self, value: bytes) -> bytes:
+    def _deserialize_b(self, value: str | bytes) -> bytes:
+        # Lambda delivers DynamoDB stream records as JSON, where binary values are base64 strings
+        if isinstance(value, str):
+            return base64.b64decode(value)
         return value
 
     def _deserialize_ns(self, value: Sequence[str]) -> set[Decimal]:
@@ -104,7 +116,7 @@ class TypeDeserializer:
     def _deserialize_ss(self, value: Sequence[str]) -> set[str]:
         return set(map(self._deserialize_s, value))
 
-    def _deserialize_bs(self, value: Sequence[bytes]) -> set[bytes]:
+    def _deserialize_bs(self, value: Sequence[str | bytes]) -> set[bytes]:
         return set(map(self._deserialize_b, value))
 
     def _deserialize_l(self, value: Sequence[dict]) -> Sequence[Any]:

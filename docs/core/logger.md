@@ -69,7 +69,7 @@ When used, this will include the following keys:
 | ------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | **cold_start**: `bool`          | `false`                                                                                              |
 | **function_name** `str`         | `example-powertools-HelloWorldFunction-1P1Z6B39FLU73`                                                |
-| **function_memory_size**: `int` | `128`                                                                                                |
+| **function_memory_size**: `str` | `128`                                                                                                |
 | **function_arn**: `str`         | `arn:aws:lambda:eu-west-1:012345678910:function:example-powertools-HelloWorldFunction-1P1Z6B39FLU73` |
 | **function_request_id**: `str`  | `899856cb-83d1-40d7-8611-9e78f15f32f4`                                                               |
 
@@ -497,6 +497,22 @@ By default, the Logger will automatically include the full stack trace in JSON f
     --8<-- "examples/logger/src/logging_stacktrace_output.json"
     ```
 
+#### Logging the call stack
+
+To see how your code reached a log line without raising an exception, pass `stack_info=True`, as in the standard `logging` library. Logger adds the call stack as a string under the `stack_info` key. The key is only present when you ask for it.
+
+=== "logging_stack_info.py"
+
+    ```python hl_lines="8"
+    --8<-- "examples/logger/src/logging_stack_info.py"
+    ```
+
+=== "logging_stack_info_output.json"
+
+    ```json hl_lines="8"
+    --8<-- "examples/logger/src/logging_stack_info_output.json"
+    ```
+
 #### Adding exception notes
 
 You can add notes to exceptions, which `logger.exception` propagates via a new `exception_notes` key in the log line. This works only in [Python 3.11 and later](https://peps.python.org/pep-0678/){target="_blank" rel="nofollow"}.
@@ -555,6 +571,8 @@ The following environment variables are available to configure Logger at a globa
 ### Buffering logs
 
 Log buffering enables you to buffer logs for a specific request or invocation. Enable log buffering by passing `logger_buffer` when initializing a Logger instance. You can buffer logs at the `WARNING`, `INFO` or `DEBUG` level, and flush them automatically on error or manually as needed.
+
+When an X-Ray trace ID is unavailable, log records at the configured buffering level are emitted immediately instead of being buffered. This ensures logs generated during initialization or outside a Lambda invocation are not lost.
 
 !!! tip "This is useful when you want to reduce the number of log messages emitted while still having detailed logs when needed, such as when troubleshooting issues."
 
@@ -855,6 +873,9 @@ You can use values ranging from `0.0` to `1` (100%) when setting `POWERTOOLS_LOG
 
 The sampling decision happens automatically with each invocation when using `@logger.inject_lambda_context` decorator.  When not using the decorator, you're in charge of refreshing it via `refresh_sample_rate_calculation` method. Skipping both may lead to unexpected sampling results.
 
+The level configured with `setLevel()` is restored when the sampling decision is refreshed.
+If an invocation is sampled, the logger uses `DEBUG` for that invocation.
+
 === "sampling_debug_logs_with_decorator.py"
 
     ```python hl_lines="5 8"
@@ -963,6 +984,8 @@ stateDiagram-v2
 For inheritance, Logger uses `child` parameter to ensure we don't compete with its parents config. We name child Loggers following Python's convention: _`{service}`.`{filename}`_.
 
 Changes are bidirectional between parents and loggers. That is, appending a key in a child or parent will ensure both have them. This means, having the same `service` name is important when instantiating them.
+
+A child Logger without a `level` follows its parent's log level, including later changes from `setLevel()` and sampling. When no parent Logger exists, the child stays at `NOTSET` and Python's logging resolves it against the root logger, so it may end up using the root log level instead of Powertools' `INFO` default. Pass `level` to give a child its own log level.
 
 === "logging_inheritance_good.py"
 
