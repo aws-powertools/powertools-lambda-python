@@ -8,10 +8,16 @@ from aws_lambda_powertools.utilities.data_classes.common import DictWrapper
 class ConnectContactFlowChannel(Enum):
     VOICE = auto()
     CHAT = auto()
+    TASK = auto()
+    EMAIL = auto()
 
 
 class ConnectContactFlowEndpointType(Enum):
     TELEPHONE_NUMBER = auto()
+    VOIP = auto()
+    CONTACT_FLOW = auto()
+    CONNECT_PHONENUMBER_ARN = auto()
+    EMAIL_ADDRESS = auto()
 
 
 class ConnectContactFlowInitiationMethod(Enum):
@@ -20,6 +26,13 @@ class ConnectContactFlowInitiationMethod(Enum):
     TRANSFER = auto()
     CALLBACK = auto()
     API = auto()
+    QUEUE_TRANSFER = auto()
+    DISCONNECT = auto()
+    MONITOR = auto()
+    EXTERNAL_OUTBOUND = auto()
+    WEBRTC_API = auto()
+    AGENT_REPLY = auto()
+    FLOW = auto()
 
 
 class ConnectContactFlowEndpoint(DictWrapper):
