@@ -12,8 +12,9 @@ class S3BatchOperationTaskModel(BaseModel):
 
     @model_validator(mode="before")
     def validate_s3bucket(cls, values: dict[str, Any]) -> dict[str, Any]:
-        if values.get("s3BucketArn") and not values.get("s3Bucket"):
-            values["s3Bucket"] = values["s3BucketArn"].split(":::")[-1]
+        if isinstance(values, dict) and values.get("s3BucketArn") and not values.get("s3Bucket"):
+            # Copy instead of mutating the caller's event in place
+            values = {**values, "s3Bucket": values["s3BucketArn"].split(":::")[-1]}
 
         return values
 
