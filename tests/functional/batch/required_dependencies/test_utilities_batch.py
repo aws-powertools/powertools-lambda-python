@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import uuid
@@ -570,6 +571,191 @@ def test_sqs_fifo_batch_processor_middleware_with_skip_group_on_error_first_mess
     assert result["batchItemFailures"][1]["itemIdentifier"] == second_record.message_id
     assert result["batchItemFailures"][2]["itemIdentifier"] == third_record.message_id
     assert result["batchItemFailures"][3]["itemIdentifier"] == fourth_record.message_id
+
+
+def test_sqs_fifo_async_process_partial_response_success_only(sqs_event_fifo_factory, async_record_handler):
+    # GIVEN
+    first_record = SQSRecord(sqs_event_fifo_factory("success"))
+    second_record = SQSRecord(sqs_event_fifo_factory("success"))
+    event = {"Records": [first_record.raw_event, second_record.raw_event]}
+
+    # WHEN
+    result = async_process_partial_response(event, async_record_handler, SqsFifoPartialProcessor())
+
+    # THEN
+    assert result["batchItemFailures"] == []
+
+
+def test_sqs_fifo_async_process_partial_response_processes_records_sequentially(sqs_event_fifo_factory):
+    # GIVEN a record handler that yields control back to the event loop while processing a record
+    calls = []
+
+    async def record_handler(record: SQSRecord):
+        calls.append(f"start:{record.body}")
+        await asyncio.sleep(0)
+        calls.append(f"end:{record.body}")
+
+    event = {"Records": [sqs_event_fifo_factory(body) for body in ("first", "second", "third")]}
+
+    # WHEN
+    result = async_process_partial_response(event, record_handler, SqsFifoPartialProcessor())
+
+    # THEN each record is fully processed before the next one starts
+    assert calls == ["start:first", "end:first", "start:second", "end:second", "start:third", "end:third"]
+    assert result == {"batchItemFailures": []}
+
+
+def test_sqs_fifo_async_process_partial_response_with_failure(sqs_event_fifo_factory, async_record_handler):
+    # GIVEN
+    first_record = SQSRecord(sqs_event_fifo_factory("success"))
+    second_record = SQSRecord(sqs_event_fifo_factory("fail"))
+    # this would normally succeed, but since it's a FIFO queue, it will be marked as failure
+    third_record = SQSRecord(sqs_event_fifo_factory("success"))
+    event = {"Records": [first_record.raw_event, second_record.raw_event, third_record.raw_event]}
+
+    # WHEN
+    result = async_process_partial_response(event, async_record_handler, SqsFifoPartialProcessor())
+
+    # THEN
+    assert len(result["batchItemFailures"]) == 2
+    assert result["batchItemFailures"][0]["itemIdentifier"] == second_record.message_id
+    assert result["batchItemFailures"][1]["itemIdentifier"] == third_record.message_id
+
+
+def test_sqs_fifo_async_process_partial_response_stops_at_first_failure(sqs_event_fifo_factory):
+    # GIVEN
+    processed = []
+
+    async def record_handler(record: SQSRecord):
+        processed.append(record.body)
+        if "fail" in record.body:
+            raise Exception("Failed to process record.")
+
+    event = {"Records": [sqs_event_fifo_factory(body) for body in ("success", "fail", "success")]}
+
+    # WHEN
+    async_process_partial_response(event, record_handler, SqsFifoPartialProcessor())
+
+    # THEN the handler is not called for the records that follow the first failure
+    assert processed == ["success", "fail"]
+
+
+def test_sqs_fifo_async_process_partial_response_with_skip_group_on_error(
+    sqs_event_fifo_factory,
+    async_record_handler,
+):
+    # GIVEN a batch of 5 records with 3 different MessageGroupID
+    first_record = SQSRecord(sqs_event_fifo_factory("success", "1"))
+    second_record = SQSRecord(sqs_event_fifo_factory("success", "1"))
+    third_record = SQSRecord(sqs_event_fifo_factory("fail", "2"))
+    fourth_record = SQSRecord(sqs_event_fifo_factory("success", "2"))
+    fifth_record = SQSRecord(sqs_event_fifo_factory("fail", "3"))
+    event = {
+        "Records": [
+            first_record.raw_event,
+            second_record.raw_event,
+            third_record.raw_event,
+            fourth_record.raw_event,
+            fifth_record.raw_event,
+        ],
+    }
+
+    # WHEN the FIFO processor is set to continue processing even after encountering errors in specific MessageGroupID
+    processor = SqsFifoPartialProcessor(skip_group_on_error=True)
+    result = async_process_partial_response(event, async_record_handler, processor)
+
+    # THEN only failed messages should originate from MessageGroupID 3
+    assert len(result["batchItemFailures"]) == 3
+    assert result["batchItemFailures"][0]["itemIdentifier"] == third_record.message_id
+    assert result["batchItemFailures"][1]["itemIdentifier"] == fourth_record.message_id
+    assert result["batchItemFailures"][2]["itemIdentifier"] == fifth_record.message_id
+
+
+def test_sqs_fifo_async_process_partial_response_with_skip_group_on_error_first_message_fail(
+    sqs_event_fifo_factory,
+    async_record_handler,
+):
+    # GIVEN a batch of 5 records with 3 different MessageGroupID
+    first_record = SQSRecord(sqs_event_fifo_factory("fail", "1"))
+    second_record = SQSRecord(sqs_event_fifo_factory("success", "1"))
+    third_record = SQSRecord(sqs_event_fifo_factory("fail", "2"))
+    fourth_record = SQSRecord(sqs_event_fifo_factory("success", "2"))
+    fifth_record = SQSRecord(sqs_event_fifo_factory("success", "3"))
+    event = {
+        "Records": [
+            first_record.raw_event,
+            second_record.raw_event,
+            third_record.raw_event,
+            fourth_record.raw_event,
+            fifth_record.raw_event,
+        ],
+    }
+
+    # WHEN the FIFO processor is set to continue processing even after encountering errors in specific MessageGroupID
+    processor = SqsFifoPartialProcessor(skip_group_on_error=True)
+    result = async_process_partial_response(event, async_record_handler, processor)
+
+    # THEN messages from group 1 and 2 should fail, but not group 3
+    assert len(result["batchItemFailures"]) == 4
+    assert result["batchItemFailures"][0]["itemIdentifier"] == first_record.message_id
+    assert result["batchItemFailures"][1]["itemIdentifier"] == second_record.message_id
+    assert result["batchItemFailures"][2]["itemIdentifier"] == third_record.message_id
+    assert result["batchItemFailures"][3]["itemIdentifier"] == fourth_record.message_id
+
+
+def test_sqs_fifo_async_process_partial_response_injects_lambda_context(sqs_event_fifo_factory):
+    # GIVEN a record handler that expects the Lambda context
+    context = {"function_name": "test"}
+
+    async def record_handler(record: SQSRecord, lambda_context):
+        return lambda_context
+
+    event = {"Records": [sqs_event_fifo_factory("success")]}
+
+    # WHEN
+    result = async_process_partial_response(event, record_handler, SqsFifoPartialProcessor(), context)
+
+    # THEN
+    assert result["batchItemFailures"] == []
+
+
+def test_sqs_fifo_async_process_partial_response_raises_when_entire_batch_fails(
+    sqs_event_fifo_factory,
+    async_record_handler,
+):
+    # GIVEN a batch where the first record fails, which makes every record fail
+    first_record = SQSRecord(sqs_event_fifo_factory("fail"))
+    second_record = SQSRecord(sqs_event_fifo_factory("success"))
+    event = {"Records": [first_record.raw_event, second_record.raw_event]}
+
+    # WHEN/THEN
+    with pytest.raises(BatchProcessingError):
+        async_process_partial_response(event, async_record_handler, SqsFifoPartialProcessor())
+
+
+def test_sqs_fifo_async_batch_processor_context_with_failure(sqs_event_fifo_factory, async_record_handler):
+    # GIVEN
+    first_record = SQSRecord(sqs_event_fifo_factory("success"))
+    second_record = SQSRecord(sqs_event_fifo_factory("fail"))
+    # this would normally succeed, but since it's a FIFO queue, it will be marked as failure
+    third_record = SQSRecord(sqs_event_fifo_factory("success"))
+    records = [first_record.raw_event, second_record.raw_event, third_record.raw_event]
+    processor = SqsFifoPartialProcessor()
+
+    # WHEN
+    with processor(records, async_record_handler) as batch:
+        processed_messages = batch.async_process()
+
+    # THEN
+    assert processed_messages[0] == ("success", first_record.body, first_record.raw_event)
+    assert processed_messages[1][0] == "fail"
+    assert processed_messages[2][0] == "fail"
+    assert batch.response() == {
+        "batchItemFailures": [
+            {"itemIdentifier": second_record.message_id},
+            {"itemIdentifier": third_record.message_id},
+        ],
+    }
 
 
 def test_async_batch_processor_middleware_success_only(sqs_event_factory, async_record_handler):

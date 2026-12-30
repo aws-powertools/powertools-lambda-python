@@ -168,6 +168,14 @@ Enable the `skip_group_on_error` option for seamless processing of messages from
     --8<-- "examples/batch_processing/src/getting_started_sqs_fifo_skip_on_error.py"
     ```
 
+=== "Async record handler"
+
+    ```python hl_lines="2-6 9 15 23"
+    --8<-- "examples/batch_processing/src/getting_started_sqs_fifo_async.py"
+    ```
+
+    Async record handlers are awaited one record at a time and in order. Unlike `AsyncBatchProcessor`, records are never processed concurrently, so the ordering guarantees of a FIFO queue are preserved.
+
 ### Processing messages from Kinesis
 
 Processing batches from Kinesis works in three stages:
@@ -467,6 +475,9 @@ You can use `AsyncBatchProcessor` class and `async_process_partial_response` fun
 
 ???+ warning "Using tracer?"
     `AsyncBatchProcessor` uses `asyncio.gather`. This might cause [side effects and reach trace limits at high concurrency](../core/tracer.md#concurrent-asynchronous-functions){target="_blank"}.
+
+???+ warning "Using SQS FIFO queues?"
+    Use `SqsFifoPartialProcessor` with `async_process_partial_response` instead. It awaits each record handler one at a time and in order, so the ordering guarantees of a FIFO queue are preserved. See [FIFO queues](#fifo-queues).
 
 ## Advanced
 
