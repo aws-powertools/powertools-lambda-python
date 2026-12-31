@@ -287,3 +287,34 @@ def test_sqs_record_queue_url_partitions(arn: str, expected_queue_url: str):
     )
     record = next(event.records)
     assert record.queue_url == expected_queue_url
+
+
+def test_message_attributes_get_returns_wrapped_attribute():
+    event = SQSEvent(
+        {"Records": [{"messageAttributes": {"orderId": {"stringValue": "42", "dataType": "String"}}}]}
+    )
+    attributes = next(event.records).message_attributes
+
+    attribute = attributes.get("orderId")
+
+    assert attribute is not None
+    assert attribute.string_value == "42"
+
+
+def test_message_attributes_get_returns_default_for_missing_key():
+    event = SQSEvent(
+        {"Records": [{"messageAttributes": {"orderId": {"stringValue": "42", "dataType": "String"}}}]}
+    )
+    attributes = next(event.records).message_attributes
+
+    assert attributes.get("missing") is None
+    assert attributes.get("missing", "fallback") == "fallback"
+
+
+def test_message_attributes_values_returns_wrapped_attributes():
+    event = SQSEvent(
+        {"Records": [{"messageAttributes": {"orderId": {"stringValue": "42", "dataType": "String"}}}]}
+    )
+    attributes = next(event.records).message_attributes
+
+    assert [attribute.string_value for attribute in attributes.values()] == ["42"]

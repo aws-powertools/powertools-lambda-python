@@ -9,7 +9,7 @@ from aws_lambda_powertools.utilities.data_classes.common import DictWrapper
 from aws_lambda_powertools.utilities.data_classes.sns_event import SNSMessage
 
 if TYPE_CHECKING:
-    from collections.abc import ItemsView, Iterator
+    from collections.abc import ItemsView, Iterator, ValuesView
 
 
 _DEFAULT_DNS_SUFFIX = "amazonaws.com"
@@ -109,8 +109,15 @@ class SQSMessageAttributes(dict[str, SQSMessageAttribute]):
         item = super().get(key)
         return None if item is None else SQSMessageAttribute(item)  # type: ignore
 
+    def get(self, key: str, default: Any = None) -> SQSMessageAttribute | Any:  # type: ignore
+        item = super().get(key)
+        return default if item is None else SQSMessageAttribute(item)  # type: ignore
+
     def items(self) -> ItemsView[str, SQSMessageAttribute]:  # type: ignore
         return {k: SQSMessageAttribute(v) for k, v in super().items()}.items()  # type: ignore
+
+    def values(self) -> ValuesView[SQSMessageAttribute]:  # type: ignore
+        return {k: SQSMessageAttribute(v) for k, v in super().items()}.values()  # type: ignore
 
 
 class SQSRecord(DictWrapper):
