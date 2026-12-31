@@ -4335,6 +4335,206 @@ def test_multipart_generic_parse_error(gw_event):
         assert body["detail"][0]["type"] == "multipart_invalid"
 
 
+def test_multipart_rfc2231_filename_decoding(gw_event):
+    """Test RFC 2231 extended filename*= parameter decoding via the stdlib multipart parser."""
+    from aws_lambda_powertools.event_handler.openapi.params import File, UploadFile
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[UploadFile, File()]):
+        return {"filename": file_data.filename, "content": file_data.content.decode()}
+
+    boundary = "----TestBoundary"
+    raw = (
+        f"--{boundary}\r\n"
+        f"Content-Disposition: form-data; name=file_data; filename*=UTF-8''caf%C3%A9%20report.txt\r\n"
+        f"\r\n"
+        f"hello\r\n"
+        f"--{boundary}--\r\n"
+    ).encode()
+
+    gw_event["httpMethod"] = "POST"
+    gw_event["path"] = "/upload"
+    gw_event["headers"]["content-type"] = f"multipart/form-data; boundary={boundary}"
+    gw_event["body"] = base64.b64encode(raw).decode()
+    gw_event["isBase64Encoded"] = True
+
+    result = app(gw_event, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"filename": "café report.txt", "content": "hello"}
+
+
+def test_multipart_quoted_boundary_with_semicolon(gw_event):
+    """Test that a quoted boundary containing a semicolon is parsed correctly."""
+    from aws_lambda_powertools.event_handler.openapi.params import Form
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(note: Annotated[str, Form()]):
+        return {"note": note}
+
+    boundary = "part;boundary"
+    raw = (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="note"\r\n\r\nsemicolon ok\r\n--{boundary}--\r\n'
+    ).encode()
+
+    gw_event["httpMethod"] = "POST"
+    gw_event["path"] = "/upload"
+    gw_event["headers"]["content-type"] = f'multipart/form-data; Boundary="{boundary}"'
+    gw_event["body"] = base64.b64encode(raw).decode()
+    gw_event["isBase64Encoded"] = True
+
+    result = app(gw_event, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"note": "semicolon ok"}
+
+
+def test_multipart_binary_payload_preserves_exact_bytes(gw_event):
+    """Test that binary file uploads preserve CRLF, bare LF/CR, null bytes, and high bytes exactly."""
+    from aws_lambda_powertools.event_handler.openapi.params import File, UploadFile
+
+    app = APIGatewayRestResolver(enable_validation=True)
+    received: dict[str, bytes] = {}
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[UploadFile, File()]):
+        received["content"] = file_data.content
+        return {"size": len(file_data), "content_type": file_data.content_type}
+
+    payload = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\xff\xfe\r\nline2\nbare_lf\rbare_cr\x00"
+    body, content_type = _build_multipart_body(
+        [{"name": "file_data", "value": payload, "filename": "image.png", "content_type": "image/png"}],
+    )
+
+    gw_event["httpMethod"] = "POST"
+    gw_event["path"] = "/upload"
+    gw_event["headers"]["content-type"] = content_type
+    gw_event["body"] = body
+    gw_event["isBase64Encoded"] = True
+
+    result = app(gw_event, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"size": len(payload), "content_type": "image/png"}
+    assert received["content"] == payload
+
+
+def test_multipart_content_type_name_param_does_not_turn_form_field_into_file(gw_event):
+    """Test that a Content-Type name= parameter without Content-Disposition filename= stays a text field."""
+    from aws_lambda_powertools.event_handler.openapi.params import Form
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(payload: Annotated[str, Form()]):
+        return {"payload": payload}
+
+    boundary = "----TestBoundary"
+    raw = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="payload"\r\n'
+        f'Content-Type: text/plain; name="ignored.txt"\r\n'
+        f"\r\n"
+        f"plain text value\r\n"
+        f"--{boundary}--\r\n"
+    ).encode()
+
+    gw_event["httpMethod"] = "POST"
+    gw_event["path"] = "/upload"
+    gw_event["headers"]["content-type"] = f"multipart/form-data; boundary={boundary}"
+    gw_event["body"] = base64.b64encode(raw).decode()
+    gw_event["isBase64Encoded"] = True
+
+    result = app(gw_event, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"payload": "plain text value"}
+
+
+def test_multipart_nested_multipart_file_upload(gw_event):
+    """Test that uploading a file whose Content-Type is multipart/* preserves its bytes instead of failing."""
+    from aws_lambda_powertools.event_handler.openapi.params import File, UploadFile
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[UploadFile, File()]):
+        return {"filename": file_data.filename, "has_inner": b"inner body" in file_data.content}
+
+    boundary = "----OuterBoundary"
+    raw = (
+        f"--{boundary}\r\n"
+        f'Content-Disposition: form-data; name="file_data"; filename="message.eml"\r\n'
+        f"Content-Type: multipart/mixed; boundary=inner\r\n"
+        f"\r\n"
+        f"--inner\r\n"
+        f"Content-Type: text/plain\r\n"
+        f"\r\n"
+        f"inner body\r\n"
+        f"--inner--\r\n"
+        f"--{boundary}--\r\n"
+    ).encode()
+
+    gw_event["httpMethod"] = "POST"
+    gw_event["path"] = "/upload"
+    gw_event["headers"]["content-type"] = f"multipart/form-data; boundary={boundary}"
+    gw_event["body"] = base64.b64encode(raw).decode()
+    gw_event["isBase64Encoded"] = True
+
+    result = app(gw_event, {})
+    assert result["statusCode"] == 200
+    assert json.loads(result["body"]) == {"filename": "message.eml", "has_inner": True}
+
+
+def test_multipart_debug_shadow_comparison_logs_only_on_difference(gw_event, caplog):
+    """Test that debug mode compares stdlib vs legacy parser and logs only when results differ."""
+    import logging
+
+    from aws_lambda_powertools.event_handler.openapi.params import File, UploadFile
+
+    app = APIGatewayRestResolver(enable_validation=True)
+
+    @app.post("/upload")
+    def upload(file_data: Annotated[UploadFile, File()]):
+        return {"filename": file_data.filename}
+
+    logger_name = "aws_lambda_powertools.event_handler.middlewares.openapi_validation"
+
+    # 1. Matching case: both parsers agree -> no difference log
+    body_same, ct_same = _build_multipart_body(
+        [{"name": "file_data", "value": b"hello", "filename": "same.txt", "content_type": "text/plain"}],
+    )
+    gw_event["httpMethod"] = "POST"
+    gw_event["path"] = "/upload"
+    gw_event["headers"]["content-type"] = ct_same
+    gw_event["body"] = body_same
+    gw_event["isBase64Encoded"] = True
+
+    with caplog.at_level(logging.DEBUG, logger=logger_name):
+        res_same = app(gw_event, {})
+    assert res_same["statusCode"] == 200
+    assert not any("Multipart parser difference" in rec.message for rec in caplog.records)
+
+    # 2. Diverging case: RFC 2231 filename*= decoded by stdlib but not by legacy -> logs difference
+    caplog.clear()
+    boundary = "----TestBoundary"
+    raw_diff = (
+        f"--{boundary}\r\n"
+        f"Content-Disposition: form-data; name=file_data; filename*=UTF-8''caf%C3%A9.txt\r\n"
+        f"\r\n"
+        f"hello\r\n"
+        f"--{boundary}--\r\n"
+    ).encode()
+    gw_event["headers"]["content-type"] = f"multipart/form-data; boundary={boundary}"
+    gw_event["body"] = base64.b64encode(raw_diff).decode()
+
+    with caplog.at_level(logging.DEBUG, logger=logger_name):
+        res_diff = app(gw_event, {})
+    assert res_diff["statusCode"] == 200
+    assert json.loads(res_diff["body"]) == {"filename": "café.txt"}
+    assert any("Multipart parser difference" in rec.message and "file_data" in rec.message for rec in caplog.records)
+
+
 # ---------- Cookie parameter tests ----------
 
 
