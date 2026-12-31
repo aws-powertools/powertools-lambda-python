@@ -839,6 +839,58 @@ def test_ssm_provider_set_parameter_invalidates_cached_value(mock_name, mock_val
         stubber.deactivate()
 
 
+@pytest.mark.parametrize("value", [["a.example.com", "b.example.com"], "a.example.com,b.example.com"])
+def test_ssm_provider_set_parameter_string_list(mock_name, mock_version, config, value):
+    """
+    Test SSMProvider.set() with parameter_type="StringList" sends a comma separated string for a list or a string
+    """
+    # GIVEN a SSMProvider instance
+    provider = parameters.SSMProvider(boto_config=config)
+
+    # Stub the boto3 client, so botocore validates the request
+    stubber = stub.Stubber(provider.client)
+    response = {"Version": mock_version, "Tier": "Standard"}
+    expected_params = {
+        "Name": mock_name,
+        "Value": "a.example.com,b.example.com",
+        "Type": "StringList",
+        "Overwrite": False,
+        "Description": "",
+        "Tier": "Standard",
+    }
+    stubber.add_response("put_parameter", response, expected_params)
+    stubber.activate()
+
+    try:
+        # WHEN setting a StringList parameter
+        result = provider.set(name=mock_name, value=value, parameter_type="StringList")
+
+        # THEN SSM receives the items joined by commas
+        assert result == response
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
+def test_ssm_provider_set_parameter_string_list_item_with_comma(mock_name, config):
+    """
+    Test SSMProvider.set() with parameter_type="StringList" rejects a list item that contains a comma
+    """
+    # GIVEN a SSMProvider instance and no SSM call expected
+    provider = parameters.SSMProvider(boto_config=config)
+    stubber = stub.Stubber(provider.client)
+    stubber.activate()
+
+    try:
+        # WHEN a list item contains a comma, which SSM would read as two items
+        # THEN raise SetParameterError before calling SSM
+        with pytest.raises(parameters.exceptions.SetParameterError, match="cannot contain a comma"):
+            provider.set(name=mock_name, value=["a,b", "c"], parameter_type="StringList")
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
 def test_ssm_provider_set_parameter_invalidates_only_exact_name(mock_name, mock_value, config):
     """
     Test SSMProvider.set() removes every cached transform of the exact name, preserving unrelated entries
@@ -4325,6 +4377,51 @@ def test_secrets_provider_get_multiple_with_pagination(config):
 
         expected = {"secret-1": "value-1", "secret-2": "value-2", "secret-3": "value-3"}
         assert result == expected
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+
+def test_secrets_provider_get_multiple_sends_at_most_ten_names_per_filter(config):
+    """
+    Test SecretsProvider.get_multiple() splits more than 10 names across requests,
+    since BatchGetSecretValue accepts at most 10 values in a filter
+    """
+    # GIVEN a SecretsProvider instance and 12 secret names, plus a caller filter
+    provider = parameters.SecretsProvider(boto_config=config)
+    secret_names = [f"secret-{i:02d}" for i in range(12)]
+    caller_filter = {"Key": "tag-key", "Values": ["team"]}
+
+    def response_for(names):
+        return {
+            "SecretValues": [
+                {
+                    "ARN": f"arn:aws:secretsmanager:us-east-1:132456789012:secret/{name}",
+                    "Name": name,
+                    "SecretString": f"value-of-{name}",
+                    "CreatedDate": datetime(2015, 1, 1),
+                }
+                for name in names
+            ],
+            "Errors": [],
+        }
+
+    # THEN the names go out in groups of 10, each request keeping the caller's filter
+    stubber = stub.Stubber(provider.client)
+    for group in (secret_names[:10], secret_names[10:]):
+        stubber.add_response(
+            "batch_get_secret_value",
+            response_for(group),
+            {"Filters": [caller_filter, {"Key": "name", "Values": group}]},
+        )
+    stubber.activate()
+
+    try:
+        # WHEN calling get_multiple
+        result = provider.get_multiple(secret_names, Filters=[caller_filter])
+
+        # THEN all 12 secrets are returned
+        assert result == {name: f"value-of-{name}" for name in secret_names}
         stubber.assert_no_pending_responses()
     finally:
         stubber.deactivate()
