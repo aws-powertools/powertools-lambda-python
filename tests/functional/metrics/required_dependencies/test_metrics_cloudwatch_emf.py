@@ -526,6 +526,105 @@ def test_exceed_number_of_dimensions_with_service(metric, namespace, monkeypatch
                 my_metric.add_dimension(**dimension)
 
 
+def test_overwrite_existing_dimension_at_max_dimensions(capsys, metric, namespace):
+    # GIVEN Metrics has reached the maximum number of dimensions
+    my_metrics = Metrics(namespace=namespace)
+    for i in range(MAX_DIMENSIONS):
+        my_metrics.add_dimension(name=f"d{i}", value="original")
+
+    # WHEN we overwrite an existing dimension with a new value
+    with pytest.warns(
+        PowertoolsUserWarning,
+        match="Dimension 'd0' has already been added. The previous value will be overwritten.",
+    ):
+        my_metrics.add_dimension(name="d0", value="updated")
+
+    # AND overwrite the same dimension again with the same value
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("default")
+        my_metrics.add_dimension(name="d0", value="updated")
+
+    # THEN no overwrite warning is emitted for an unchanged value
+    assert not [w for w in recorded if "has already been added" in str(w.message)]
+
+    # AND adding a brand-new dimension beyond the limit still raises SchemaValidationError
+    with pytest.raises(SchemaValidationError, match="Maximum number of dimensions exceeded.*"):
+        my_metrics.add_dimension(name=f"d{MAX_DIMENSIONS}", value="new")
+
+    # AND serialized EMF contains the updated value without exceeding MAX_DIMENSIONS
+    my_metrics.add_metric(**metric)
+    my_metrics.flush_metrics()
+    output = capture_metrics_output(capsys)
+    assert len(output["_aws"]["CloudWatchMetrics"][0]["Dimensions"][0]) == MAX_DIMENSIONS
+    assert output["d0"] == "updated"
+    assert output[f"d{MAX_DIMENSIONS - 1}"] == "original"
+
+
+def test_overwrite_existing_dimension_with_empty_value_at_max_dimensions(capsys, metric, namespace):
+    # GIVEN Metrics has reached the maximum number of dimensions
+    my_metrics = Metrics(namespace=namespace)
+    for i in range(MAX_DIMENSIONS):
+        my_metrics.add_dimension(name=f"d{i}", value="original")
+
+    # WHEN we try to overwrite an existing dimension with an empty value
+    with pytest.warns(PowertoolsUserWarning, match="The dimension d0 doesn't meet the requirements"):
+        my_metrics.add_dimension(name="d0", value=" ")
+
+    # THEN the existing dimension keeps its original value and serialization succeeds
+    my_metrics.add_metric(**metric)
+    my_metrics.flush_metrics()
+    output = capture_metrics_output(capsys)
+    assert len(output["_aws"]["CloudWatchMetrics"][0]["Dimensions"][0]) == MAX_DIMENSIONS
+    assert output["d0"] == "original"
+
+
+def test_set_default_dimensions_at_max_dimensions_allows_overwrite(capsys, metric, namespace):
+    # GIVEN Metrics has MAX_DIMENSIONS default dimensions set
+    my_metrics = Metrics(namespace=namespace)
+    defaults = {f"d{i}": "original" for i in range(MAX_DIMENSIONS)}
+    my_metrics.set_default_dimensions(**defaults)
+
+    # WHEN we update an existing default dimension at the limit
+    with pytest.warns(
+        PowertoolsUserWarning,
+        match="Dimension 'd0' has already been added. The previous value will be overwritten.",
+    ):
+        my_metrics.set_default_dimensions(d0="updated")
+
+    # AND re-applying the unchanged default dimension emits no warning
+    with warnings.catch_warnings(record=True) as recorded:
+        warnings.simplefilter("default")
+        my_metrics.set_default_dimensions(d0="updated")
+    assert not [w for w in recorded if "has already been added" in str(w.message)]
+
+    # THEN serialized EMF reflects the updated default dimension
+    my_metrics.add_metric(**metric)
+    my_metrics.flush_metrics()
+    output = capture_metrics_output(capsys)
+    assert len(output["_aws"]["CloudWatchMetrics"][0]["Dimensions"][0]) == MAX_DIMENSIONS
+    assert output["d0"] == "updated"
+
+
+def test_overwrite_existing_dimension_at_max_dimensions_single_metric(capsys, metric, namespace):
+    # GIVEN a single_metric that has reached the maximum number of dimensions
+    with single_metric(**metric, namespace=namespace) as my_metric:
+        for i in range(MAX_DIMENSIONS):
+            my_metric.add_dimension(name=f"d{i}", value="original")
+
+        # WHEN we overwrite an existing dimension at the limit
+        my_metric.add_dimension(name="d0", value="updated")
+
+        # AND adding a new dimension beyond the limit still raises SchemaValidationError
+        with pytest.raises(SchemaValidationError, match="Maximum number of dimensions exceeded.*"):
+            my_metric.add_dimension(name=f"d{MAX_DIMENSIONS}", value="new")
+
+    # THEN serialized EMF contains the updated dimension at MAX_DIMENSIONS
+    output = capture_metrics_output(capsys)
+    assert len(output["_aws"]["CloudWatchMetrics"][0]["Dimensions"][0]) == MAX_DIMENSIONS
+    assert output["d0"] == "updated"
+    assert output[f"d{MAX_DIMENSIONS - 1}"] == "original"
+
+
 def test_log_metrics_during_exception(capsys, metric, dimension, namespace):
     # GIVEN Metrics is initialized
     my_metrics = Metrics(namespace=namespace)

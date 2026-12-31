@@ -315,7 +315,7 @@ class AmazonCloudWatchEMFProvider(BaseProvider):
         """
 
         logger.debug(f"Adding dimension: {name}:{value}")
-        if len(self.dimension_set) == MAX_DIMENSIONS:
+        if name not in self.dimension_set and len(self.dimension_set) >= MAX_DIMENSIONS:
             raise SchemaValidationError(
                 f"Maximum number of dimensions exceeded ({MAX_DIMENSIONS}): Unable to add dimension {name}.",
             )
