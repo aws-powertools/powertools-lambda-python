@@ -454,6 +454,7 @@ Note that the return will be a deserialized JSON and your desired fields updated
 
     These types are automatically converted into dictionaries before `masking` and `encrypting` operations.
     Pydantic models are dumped in JSON mode, so `SecretStr` and `SecretBytes` fields keep Pydantic's masked rendering and types such as `UUID`, `datetime` and `Decimal` become strings.
+    Outside of Pydantic models, `UUID`, `ipaddress`, `pathlib` and `Fraction` values also become strings.
     Please note that we **don't convert back** to the original type, and the returned object will be a dictionary.
 
 Before we traverse the data structure, we perform two important operations on input data:
