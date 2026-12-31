@@ -182,6 +182,11 @@ class VPCLatticeEventV2(VPCLatticeEventBase):
         """The request path, without the query string that VPC Lattice includes in `path`."""
         return self["path"].partition("?")[0]
 
+    @property
+    def multi_value_query_string_parameters(self) -> dict[str, list[str]]:
+        """The query string values as a list, as VPC Lattice V2 sends them in queryStringParameters."""
+        return self.get("queryStringParameters") or {}
+
     @cached_property
     def query_string_parameters(self) -> dict[str, str]:
         """The request query string parameters.
