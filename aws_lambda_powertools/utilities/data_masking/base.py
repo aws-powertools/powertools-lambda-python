@@ -29,6 +29,10 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+# Standard library modules whose value types define __slots__ but stand for a single value: UUID, IP addresses,
+# paths and fractions. Compared by module name, so none of them has to be imported on cold start.
+_STRING_VALUE_MODULES = frozenset({"uuid", "ipaddress", "pathlib", "fractions"})
+
 
 def prepare_data(data: Any, _visited: set[int] | None = None) -> Any:
     """
@@ -78,6 +82,8 @@ def _convert(data: Any, _visited: set[int]) -> Any:
         ),
         # Lists, tuples, sets
         (lambda x: isinstance(x, (list, tuple, set)), lambda x: type(x)(prepare_data(item, _visited) for item in x)),
+        # UUID, IP addresses, paths and fractions: the usual string, as Pydantic renders them in JSON mode
+        (_is_string_value, str),
         # Plain objects, with __dict__ and/or __slots__
         (lambda x: _object_attributes(x) is not None, lambda x: prepare_data(_object_attributes(x), _visited)),
     ]
@@ -85,6 +91,12 @@ def _convert(data: Any, _visited: set[int]) -> Any:
         if condition(data):
             return transformer(data)
     return data
+
+
+def _is_string_value(data: Any) -> bool:
+    """Whether the object is, or inherits from, a standard library value type that is rendered with ``str()``."""
+    # pathlib is a package in some Python versions, so only the top-level module name is compared
+    return any(cls.__module__.partition(".")[0] in _STRING_VALUE_MODULES for cls in type(data).__mro__)
 
 
 def _object_attributes(data: Any) -> dict[str, Any] | None:

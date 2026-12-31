@@ -1,7 +1,11 @@
 from __future__ import annotations
 
 import enum
+import ipaddress
 import json
+import uuid
+from fractions import Fraction
+from pathlib import PurePosixPath
 
 import pytest
 
@@ -574,6 +578,55 @@ def test_prepare_data_object_with_slots():
 
     # THEN they are converted to dicts like any other object
     assert result == [{"number": "4111", "holder": "Pat"}, {"number": "4111", "holder": "Pat"}]
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (uuid.UUID("12345678-1234-5678-1234-567812345678"), "12345678-1234-5678-1234-567812345678"),
+        (ipaddress.ip_address("10.0.0.1"), "10.0.0.1"),
+        (ipaddress.ip_address("2001:db8::1"), "2001:db8::1"),
+        (ipaddress.ip_interface("10.0.0.1/24"), "10.0.0.1/24"),
+        (ipaddress.ip_network("10.0.0.0/24"), "10.0.0.0/24"),
+        (PurePosixPath("/tmp/report.csv"), "/tmp/report.csv"),
+        (Fraction(1, 3), "1/3"),
+    ],
+)
+def test_erase_keeps_standard_library_values_readable(data_masker, value, expected):
+    # GIVEN a payload with a standard library value type that defines __slots__
+    data = {"value": value, "nested": [{"value": value}], "email": "pat@example.com"}
+
+    # WHEN erasing another field
+    result = data_masker.erase(data, fields=["email"])
+
+    # THEN the value becomes its usual string, not a dictionary of its internal attributes
+    assert result == {"value": expected, "nested": [{"value": expected}], "email": DATA_MASKING_STRING}
+
+
+def test_erase_applies_masking_rule_to_the_string_of_a_uuid(data_masker):
+    # GIVEN a UUID field and a rule written for the text of a UUID
+    data = {"id": uuid.UUID("12345678-1234-5678-1234-567812345678")}
+
+    # WHEN erasing with that rule
+    result = data_masker.erase(
+        data,
+        masking_rules={"id": {"regex_pattern": r"^[0-9a-f]{8}-[0-9a-f-]{15}", "mask_format": "********-***"}},
+    )
+
+    # THEN the rule runs on the string, not on the internal attributes
+    assert result == {"id": "********-***567812345678"}
+
+
+def test_erase_accepts_uuid_as_dictionary_key(data_masker):
+    # GIVEN a dictionary keyed by UUID
+    order_id = uuid.UUID("12345678-1234-5678-1234-567812345678")
+    data = {"orders": {order_id: "shipped"}, "email": "pat@example.com"}
+
+    # WHEN erasing another field
+    result = data_masker.erase(data, fields=["email"])
+
+    # THEN the key becomes its usual string
+    assert result == {"orders": {str(order_id): "shipped"}, "email": DATA_MASKING_STRING}
 
 
 def test_prepare_data_circular_reference_still_handled():
