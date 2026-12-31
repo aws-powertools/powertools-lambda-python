@@ -114,6 +114,27 @@ class TestKafkaBatchProcessing:
         # THEN
         assert result["batchItemFailures"] == []
 
+    @pytest.mark.parametrize("tombstone", [{}, {"value": None}], ids=["value_missing", "value_null"])
+    def test_kafka_batch_processor_tombstone_record(self, kafka_event_factory, tombstone):
+        """A tombstone record is processed with no value and is not reported as a failure."""
+        # GIVEN a batch with a normal record and a tombstone record
+        first_record = kafka_event_factory(json.dumps({"status": "success"}), offset=0)
+        tombstone_record = kafka_event_factory("ignored", offset=1)
+        tombstone_record.pop("value", None)
+        tombstone_record.update(tombstone)
+        event = build_kafka_event([first_record, tombstone_record])
+
+        def handler(record: KafkaEventRecord):
+            return None if record.value is None else record.json_value
+
+        processor = BatchProcessor(event_type=EventType.Kafka, raise_on_entire_batch_failure=False)
+
+        # WHEN the batch is processed
+        result = process_partial_response(event=event, record_handler=handler, processor=processor)
+
+        # THEN the tombstone does not add an item failure
+        assert result["batchItemFailures"] == []
+
     def test_kafka_batch_processor_failure_only(self, kafka_event_factory, kafka_record_handler):
         """Test processing where all Kafka records fail."""
         # GIVEN

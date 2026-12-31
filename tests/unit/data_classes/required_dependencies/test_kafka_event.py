@@ -83,6 +83,25 @@ def test_kafka_self_managed_event():
         assert record.key is None
 
 
+@pytest.mark.parametrize("tombstone", [{}, {"value": None}], ids=["value_missing", "value_null"])
+@pytest.mark.parametrize("event_file", ["kafkaEventMsk.json", "kafkaEventSelfManaged.json"])
+def test_kafka_tombstone_record_has_no_value(event_file, tombstone):
+    # GIVEN a tombstone record, which Lambda delivers without a value or with a null one
+    raw_event = load_event(event_file)
+    raw_record = raw_event["records"]["mytopic-0"][0]
+    raw_record.pop("value", None)
+    raw_record.update(tombstone)
+
+    # WHEN the event is read through the data class
+    record = next(KafkaEvent(raw_event).records)
+
+    # THEN the value fields return None instead of raising, and the key is still decoded
+    assert record.value is None
+    assert record.decoded_value is None
+    assert record.json_value is None
+    assert record.decoded_key == b"recordKey"
+
+
 def test_kafka_record_property_with_stopiteration_error():
     # GIVEN a kafka event with one record
     raw_event = load_event("kafkaEventMsk.json")
