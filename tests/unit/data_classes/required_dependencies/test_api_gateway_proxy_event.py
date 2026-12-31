@@ -142,6 +142,15 @@ def test_api_gateway_proxy_event():
     assert request_context.identity.client_cert.subject_dn == "www.example.com"
 
 
+def test_api_gateway_proxy_event_without_version():
+    # GIVEN a REST API event, which has no payload format version
+    raw_event = load_event("apiGatewayProxyEvent_noVersionAuth.json")
+    assert "version" not in raw_event
+
+    # THEN version is None instead of raising KeyError
+    assert APIGatewayProxyEvent(raw_event).version is None
+
+
 def test_api_gateway_proxy_event_with_principal_id():
     raw_event = load_event("apiGatewayProxyEventPrincipalId.json")
     parsed_event = APIGatewayProxyEvent(raw_event)
