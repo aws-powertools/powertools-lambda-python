@@ -45,12 +45,14 @@ class KafkaRecordModel(BaseModel):
         description="The message key, base64-encoded. Can be null for messages without keys.",
         examples=["cmVjb3JkS2V5", "dXNlci0xMjM=", "b3JkZXItNDU2", None],
     )
-    value: str | type[BaseModel] = Field(
-        description="The message value, base64-encoded.",
+    value: str | type[BaseModel] | None = Field(
+        default=None,
+        description="The message value, base64-encoded. Can be null for tombstone records.",
         examples=[
             "eyJrZXkiOiJ2YWx1ZSJ9",
             "eyJtZXNzYWdlIjogIkhlbGxvIEthZmthIn0=",
             "eyJ1c2VyX2lkIjogMTIzLCAiYWN0aW9uIjogImxvZ2luIn0=",
+            None,
         ],
     )
     headers: list[dict[str, bytes]] = Field(
@@ -77,8 +79,11 @@ class KafkaRecordModel(BaseModel):
     def decode_key(cls, value):
         return base64_decode(value) if value is not None else value
 
+    # value is optional; a tombstone record has no value, so only decode if not None
     @field_validator("value", mode="before")
     def data_base64_decode(cls, value):
+        if value is None:
+            return None
         as_bytes = base64_decode(value)
         return bytes_to_string(as_bytes)
 

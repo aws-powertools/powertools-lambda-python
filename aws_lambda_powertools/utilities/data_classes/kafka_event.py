@@ -89,19 +89,31 @@ class KafkaEventRecord(KafkaEventRecordBase):
         return None if self.key is None else base64.b64decode(self.key)
 
     @property
-    def value(self) -> str:
-        """The raw (base64 encoded) Kafka record value."""
-        return self["value"]
+    def value(self) -> str | None:
+        """
+        The raw (base64 encoded) Kafka record value.
+
+        A tombstone record, which marks a key as deleted, has no value, so this returns None.
+        """
+        return self.get("value")
 
     @property
-    def decoded_value(self) -> bytes:
-        """Decodes the base64 encoded value as bytes."""
-        return base64.b64decode(self.value)
+    def decoded_value(self) -> bytes | None:
+        """
+        Decodes the base64 encoded value as bytes.
+
+        If the record is a tombstone, this will return None.
+        """
+        return None if self.value is None else base64.b64decode(self.value)
 
     @cached_property
     def json_value(self) -> Any:
-        """Decodes the text encoded data as JSON."""
-        return self._json_deserializer(self.decoded_value.decode("utf-8"))
+        """
+        Decodes the text encoded data as JSON.
+
+        If the record is a tombstone, this will return None.
+        """
+        return None if self.decoded_value is None else self._json_deserializer(self.decoded_value.decode("utf-8"))
 
     @property
     def headers(self) -> list[dict[str, list[int]]]:
