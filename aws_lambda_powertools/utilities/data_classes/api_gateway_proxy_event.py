@@ -107,8 +107,9 @@ class APIGatewayProxyEvent(BaseProxyEvent):
     """
 
     @property
-    def version(self) -> str:
-        return self["version"]
+    def version(self) -> str | None:
+        """Payload format version. Only sent by HTTP APIs, REST API events don't have it."""
+        return self.get("version")
 
     @property
     def resource(self) -> str:
