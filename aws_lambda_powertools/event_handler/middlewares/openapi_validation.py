@@ -751,23 +751,138 @@ def _get_param_value(
 
 def _extract_multipart_boundary(content_type: str) -> str | None:
     """Extract the boundary string from a multipart/form-data content-type header."""
-    for segment in content_type.split(";"):
-        stripped = segment.strip()
-        # Parameter names are case-insensitive (RFC 2045), the boundary value is not
-        if stripped.lower().startswith("boundary="):
-            boundary = stripped[len("boundary=") :]
-            # Remove optional quotes around boundary
-            if boundary.startswith('"') and boundary.endswith('"'):
-                boundary = boundary[1:-1]
-            return boundary
-    return None
+    from email.message import EmailMessage
+
+    message = EmailMessage()
+    try:
+        message["Content-Type"] = content_type
+    except ValueError:
+        return None
+    return message.get_boundary() or None
 
 
 def _parse_multipart_body(body: bytes, boundary: str) -> dict[str, Any]:
     """
     Parse a multipart/form-data body into a dict of field names to values.
 
-    File fields get bytes values; regular form fields get string values.
+    File fields get UploadFile values; regular form fields get string values.
+    Multiple values for the same field name are collected into lists.
+    """
+    result = _parse_multipart_body_stdlib(body, boundary)
+    if logger.isEnabledFor(logging.DEBUG):
+        _log_legacy_multipart_diff(result, body, boundary)
+    return result
+
+
+def _parse_multipart_body_stdlib(body: bytes, boundary: str) -> dict[str, Any]:
+    """Parse a multipart/form-data body using the standard library email parser."""
+    from email.parser import BytesParser
+    from email.policy import default
+
+    escaped_boundary = boundary.replace("\\", "\\\\").replace('"', '\\"')
+    header = (f'Content-Type: multipart/form-data; boundary="{escaped_boundary}"\r\nMIME-Version: 1.0\r\n\r\n').encode(
+        "latin-1",
+    )
+    message = BytesParser(policy=default).parsebytes(header + body)
+
+    result: dict[str, Any] = {}
+    for part in message.iter_parts():
+        field_name = _get_disposition_param(part, "name")
+        if field_name is None:
+            continue
+
+        filename = _get_disposition_param(part, "filename")
+        payload = _get_part_payload(part)
+
+        if filename is not None:
+            raw_content_type = part.get("content-type")
+            content_type_header = str(raw_content_type).strip() if raw_content_type is not None else None
+            value: Any = UploadFile(content=payload, filename=filename, content_type=content_type_header)
+        else:
+            value = _decode_text(payload)
+
+        _append_multipart_value(result, field_name, value)
+
+    return result
+
+
+def _get_disposition_param(part: Any, param_name: str) -> str | None:
+    """Extract a Content-Disposition parameter value (including RFC 2231 decoding)."""
+    raw = part.get_param(param_name, header="content-disposition")
+    if raw is None:
+        return None
+    if isinstance(raw, tuple):
+        from email.utils import collapse_rfc2231_value
+
+        return collapse_rfc2231_value(raw)
+    return str(raw)
+
+
+def _get_part_payload(part: Any) -> bytes:
+    """Extract raw payload bytes from a parsed MIME part, including nested multipart payloads."""
+    payload = part.get_payload(decode=True)
+    if isinstance(payload, bytes):
+        return payload
+    raw_part: bytes = part.as_bytes()
+    for sep in (b"\r\n\r\n", b"\n\n"):
+        idx = raw_part.find(sep)
+        if idx != -1:
+            return raw_part[idx + len(sep) :]
+    return b""
+
+
+def _append_multipart_value(result: dict[str, Any], field_name: str, value: Any) -> None:
+    """Store a parsed multipart field value, collecting repeated names into a list."""
+    if field_name in result:
+        existing = result[field_name]
+        if isinstance(existing, list):
+            existing.append(value)
+        else:
+            result[field_name] = [existing, value]
+    else:
+        result[field_name] = value
+
+
+def _normalize_multipart_value(value: Any) -> Any:
+    """Normalize parsed multipart values (including UploadFile) for structural comparison."""
+    if isinstance(value, UploadFile):
+        return ("UploadFile", value.filename, value.content_type, value.content)
+    if isinstance(value, list):
+        return [_normalize_multipart_value(item) for item in value]
+    return value
+
+
+def _log_legacy_multipart_diff(stdlib_result: dict[str, Any], body: bytes, boundary: str) -> None:
+    """Run the legacy multipart parser in debug mode and log any difference from the stdlib result."""
+    try:
+        legacy_result = _parse_multipart_body_legacy(body, boundary)
+    except Exception as exc:
+        logger.debug("Legacy multipart parser raised %s while stdlib parser succeeded: %s", type(exc).__name__, exc)
+        return
+
+    stdlib_norm = {k: _normalize_multipart_value(v) for k, v in stdlib_result.items()}
+    legacy_norm = {k: _normalize_multipart_value(v) for k, v in legacy_result.items()}
+    if stdlib_norm == legacy_norm:
+        return
+
+    only_in_stdlib = sorted(stdlib_norm.keys() - legacy_norm.keys())
+    only_in_legacy = sorted(legacy_norm.keys() - stdlib_norm.keys())
+    different_fields = sorted(k for k in (stdlib_norm.keys() & legacy_norm.keys()) if stdlib_norm[k] != legacy_norm[k])
+    logger.debug(
+        "Multipart parser difference between stdlib and legacy: "
+        "only_in_stdlib=%s, only_in_legacy=%s, different_fields=%s",
+        only_in_stdlib,
+        only_in_legacy,
+        different_fields,
+    )
+
+
+# MAINTENANCE: remove _parse_multipart_body_legacy and _extract_header_param in the next release (#9076)
+def _parse_multipart_body_legacy(body: bytes, boundary: str) -> dict[str, Any]:
+    """
+    Legacy hand-written multipart/form-data parser kept for one release for debug comparison.
+
+    File fields get UploadFile values; regular form fields get string values.
     Multiple values for the same field name are collected into lists.
     """
     delimiter = f"--{boundary}".encode()
@@ -827,15 +942,7 @@ def _parse_multipart_body(body: bytes, boundary: str) -> dict[str, Any]:
         else:
             value = _decode_text(body_section)
 
-        # Collect multiple values for same field name into a list
-        if field_name in result:
-            existing = result[field_name]
-            if isinstance(existing, list):
-                existing.append(value)
-            else:
-                result[field_name] = [existing, value]
-        else:
-            result[field_name] = value
+        _append_multipart_value(result, field_name, value)
 
     return result
 
