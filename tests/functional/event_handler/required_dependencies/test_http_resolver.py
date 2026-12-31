@@ -1056,6 +1056,100 @@ async def test_asgi_duplicate_headers():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "header_value",
+    ["José".encode(), "José".encode("latin-1")],
+    ids=["utf-8", "latin-1"],
+)
+async def test_asgi_header_value_encodings(header_value: bytes):
+    # GIVEN a request header with non-ASCII bytes, which HTTP allows in any encoding
+    app = HttpResolverLocal()
+
+    @app.get("/headers")
+    def get_headers():
+        return {"name": app.current_event.headers["x-name"]}
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/headers",
+        "query_string": b"",
+        "headers": [(b"x-name", header_value)],
+    }
+
+    receive = make_asgi_receive()
+    send, captured = make_asgi_send()
+
+    # WHEN called via ASGI interface
+    await app(scope, receive, send)
+
+    # THEN the request reaches the route and the value is readable
+    assert captured["status_code"] == 200
+    assert json.loads(captured["body"]) == {"name": "José"}
+
+
+@pytest.mark.asyncio
+async def test_asgi_non_utf8_header_name():
+    # GIVEN a request header whose name has a byte that is not valid UTF-8
+    app = HttpResolverLocal()
+
+    @app.get("/headers")
+    def get_headers():
+        return {"value": app.current_event.headers["x-é"]}
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/headers",
+        "query_string": b"",
+        "headers": [("X-é".encode("latin-1"), b"1")],
+    }
+
+    receive = make_asgi_receive()
+    send, captured = make_asgi_send()
+
+    # WHEN called via ASGI interface
+    await app(scope, receive, send)
+
+    # THEN the request reaches the route
+    assert captured["status_code"] == 200
+    assert json.loads(captured["body"]) == {"value": "1"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query_string",
+    ["name=José&page=2".encode(), "name=José&page=2".encode("latin-1"), b"name=Jos%C3%A9&page=2"],
+    ids=["utf-8", "latin-1", "percent-encoded"],
+)
+async def test_asgi_query_string_encodings(query_string: bytes):
+    # GIVEN a query string with a non-ASCII character
+    app = HttpResolverLocal()
+
+    @app.get("/search")
+    def search():
+        return app.current_event.query_string_parameters
+
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/search",
+        "query_string": query_string,
+        "headers": [],
+    }
+
+    receive = make_asgi_receive()
+    send, captured = make_asgi_send()
+
+    # WHEN called via ASGI interface
+    await app(scope, receive, send)
+
+    # THEN the request reaches the route and the parameters are readable
+    assert captured["status_code"] == 200
+    assert json.loads(captured["body"]) == {"name": "José", "page": "2"}
+
+
+@pytest.mark.asyncio
 async def test_asgi_with_cookies():
     # GIVEN an app that sets cookies
     from aws_lambda_powertools.shared.cookies import Cookie
