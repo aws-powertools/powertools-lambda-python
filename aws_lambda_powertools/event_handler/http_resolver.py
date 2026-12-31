@@ -25,6 +25,17 @@ if TYPE_CHECKING:
     from aws_lambda_powertools.shared.cookies import Cookie
 
 
+def _decode(value: bytes) -> str:
+    """Decode bytes from the ASGI scope as UTF-8, or as Latin-1 if they are not valid UTF-8.
+
+    HTTP allows any byte from 0x80 to 0xFF in header values, and ASGI servers pass them through unchanged.
+    """
+    try:
+        return value.decode("utf-8")
+    except UnicodeDecodeError:
+        return value.decode("latin-1")
+
+
 class HttpHeadersSerializer(BaseHeadersSerializer):
     """Headers serializer for native HTTP responses."""
 
@@ -158,8 +169,8 @@ class HttpProxyEvent(BaseProxyEvent):
         # Extract headers from ASGI format [(b"key", b"value"), ...]
         headers: dict[str, str] = {}
         for key, value in scope.get("headers", []):
-            header_name = key.decode("utf-8").lower()
-            header_value = value.decode("utf-8")
+            header_name = _decode(key).lower()
+            header_value = _decode(value)
             # Handle duplicate headers by joining with comma
             if header_name in headers:
                 headers[header_name] = f"{headers[header_name]}, {header_value}"
@@ -176,7 +187,7 @@ class HttpProxyEvent(BaseProxyEvent):
             path=scope["path"],
             headers=headers,
             body=body,
-            query_string=scope.get("query_string", b"").decode("utf-8"),
+            query_string=_decode(scope.get("query_string", b"")),
             request_context={
                 "stage": "local",
                 "requestId": "local-request-id",
