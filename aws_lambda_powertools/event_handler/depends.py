@@ -65,7 +65,7 @@ class Depends:
 class _DependencyNode:
     """Lightweight node in a dependency tree — used by ``build_dependency_tree``."""
 
-    def __init__(self, *, param_name: str, depends: Depends, sub_tree: DependencyTree) -> None:
+    def __init__(self, *, param_name: str, depends: Depends, sub_tree: Dependant | DependencyTree) -> None:
         self.param_name = param_name
         self.depends = depends
         self.dependant = sub_tree
@@ -182,6 +182,34 @@ def build_dependency_tree(func: Callable[..., Any]) -> DependencyTree:
     return DependencyTree(dependencies=dependencies)
 
 
+def _build_override_tree(
+    original: Dependant | DependencyTree,
+    override: Callable[..., Any],
+) -> DependencyTree:
+    """Build the dependency tree of an override from its own signature.
+
+    A parameter without ``Depends()`` that has the same name as one of the original's dependencies
+    keeps receiving that dependency.
+    """
+    tree = build_dependency_tree(override)
+    own_names = {dep.param_name for dep in tree.dependencies}
+
+    try:
+        parameters = set(inspect.signature(override).parameters)
+    except (TypeError, ValueError):
+        return tree
+
+    if isinstance(override, functools.partial):
+        parameters -= override.keywords.keys()
+
+    inherited = [
+        _DependencyNode(param_name=dep.param_name, depends=dep.depends, sub_tree=dep.dependant)
+        for dep in original.dependencies
+        if dep.param_name in parameters and dep.param_name not in own_names
+    ]
+    return DependencyTree(dependencies=[*tree.dependencies, *inherited])
+
+
 def solve_dependencies(
     *,
     dependant: Dependant | DependencyTree,
@@ -217,10 +245,12 @@ def solve_dependencies(
 
     for dep in dependant.dependencies:
         use_fn = dep.depends.dependency
+        sub_dependant = dep.dependant
 
         # Apply overrides (for testing)
         if dependency_overrides and use_fn in dependency_overrides:
             use_fn = dependency_overrides[use_fn]
+            sub_dependant = _build_override_tree(original=dep.dependant, override=use_fn)
 
         # Check cache
         if dep.depends.use_cache and use_fn in dependency_cache:
@@ -229,7 +259,7 @@ def solve_dependencies(
 
         # Recursively resolve sub-dependencies
         sub_values = solve_dependencies(
-            dependant=dep.dependant,
+            dependant=sub_dependant,
             request=request,
             dependency_overrides=dependency_overrides,
             dependency_cache=dependency_cache,
