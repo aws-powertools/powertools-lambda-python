@@ -670,8 +670,17 @@ class SSMProvider(BaseProvider):
 
         for parameter in api_response["Parameters"]:
             # For names with a version or label selector (e.g. "/a:prod"), SSM returns the bare name
-            # in "Name" and only the selector suffix (e.g. ":prod") in "Selector"
-            name = parameter["Name"] + parameter.get("Selector", "")
+            # in "Name" and only the selector suffix (e.g. ":prod") in "Selector".
+            # For a parameter requested by ARN (e.g. one shared from another account), SSM returns
+            # the bare name in "Name" and the ARN the caller passed in "ARN", so match on either
+            # and key the result (and cache entry) by the name the caller requested.
+            selector = parameter.get("Selector", "")
+            candidates = [parameter["Name"] + selector]
+            if parameter.get("ARN"):
+                candidates.append(parameter["ARN"] + selector)
+            name = next((candidate for candidate in candidates if candidate in parameters), None)
+            if name is None:
+                continue
             value = parameter["Value"]
             options = parameters[name]
             transform = options["transform"]

@@ -2131,6 +2131,43 @@ def test_ssm_provider_get_parameters_by_name_with_selector_cache(mock_name, mock
     assert ret == {param_label: mock_value}
 
 
+def test_ssm_provider_get_parameters_by_name_with_arn(mock_value, config):
+    # GIVEN a parameter requested by ARN, as required for parameters shared from another account.
+    # SSM returns the bare name in "Name" and the requested ARN in "ARN".
+    arn = "arn:aws:ssm:us-east-1:111111111111:parameter/shared/config"
+    fail = "/does_not_exist"  # stub model doesn't support all-success yet
+    stub_response = {
+        "Parameters": [
+            {
+                "Name": "/shared/config",
+                "Type": "String",
+                "Value": mock_value,
+                "Version": 1,
+                "ARN": arn,
+                "DataType": "text",
+            },
+        ],
+        "InvalidParameters": [fail],
+    }
+
+    provider = parameters.SSMProvider(boto_config=config)
+    stubber = stub.Stubber(provider.client)
+    stubber.add_response("get_parameters", stub_response, {"Names": [arn, fail]})
+    stubber.activate()
+
+    # WHEN get_parameters_by_name is called with the ARN, then again for the ARN alone
+    try:
+        ret = provider.get_parameters_by_name(parameters={arn: {}, fail: {}}, raise_on_error=False)
+        cached = provider.get_parameters_by_name(parameters={arn: {}})
+        stubber.assert_no_pending_responses()
+    finally:
+        stubber.deactivate()
+
+    # THEN the value is keyed by the requested ARN, and the second call is served from cache
+    assert ret == {arn: mock_value, "_errors": [fail]}
+    assert cached == {arn: mock_value}
+
+
 def test_dynamodb_provider_clear_cache(mock_name, mock_value, config):
     # GIVEN a provider is initialized with a cached value
     provider = parameters.DynamoDBProvider(table_name="test", boto_config=config)
