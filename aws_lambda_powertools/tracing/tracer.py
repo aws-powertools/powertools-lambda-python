@@ -31,6 +31,32 @@ aws_xray_sdk = LazyLoader(constants.XRAY_SDK_MODULE, globals(), constants.XRAY_S
 T = TypeVar("T")
 
 
+def _generator_placeholder():  # pragma: no cover
+    yield
+
+
+# Every function built by contextlib.contextmanager shares this code object. Matching it tells a
+# generator context manager apart from any other wrapper, such as one built with functools.wraps
+# around a generator function.
+_CONTEXT_MANAGER_CODE = contextlib.contextmanager(_generator_placeholder).__code__
+
+
+def _is_generator_context_manager(method: Any) -> bool:
+    """Whether ``method`` is a contextlib.contextmanager wrapper, possibly wrapped again.
+
+    A plain generator behind a decorator that uses functools.wraps also exposes ``__wrapped__``,
+    so the wrapper chain is walked and each link is compared with the contextmanager code object.
+    """
+    seen: set[int] = set()
+    current: Any = method
+    while current is not None and id(current) not in seen:
+        if getattr(current, "__code__", None) is _CONTEXT_MANAGER_CODE:
+            return True
+        seen.add(id(current))
+        current = getattr(current, "__wrapped__", None)
+    return False
+
+
 def _is_cold_start() -> bool:
     """Verifies whether is cold start
 
@@ -574,7 +600,7 @@ class Tracer:
                 capture_error=capture_error,
                 method_name=method_name,
             )
-        elif hasattr(method, "__wrapped__") and inspect.isgeneratorfunction(method.__wrapped__):
+        elif _is_generator_context_manager(method):
             return self._decorate_generator_function_with_context_manager(
                 method=method,
                 capture_response=capture_response,

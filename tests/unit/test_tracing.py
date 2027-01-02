@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import functools
 from typing import TYPE_CHECKING, NamedTuple
 from unittest import mock
 
@@ -725,3 +726,52 @@ def test_ignore_endpoints_mocked_provider(mock_add_ignored: MagicMock, provider_
     tracer.ignore_endpoint(hostname="https://foo.com/")
     # THEN don't call xray add_ignored
     assert mock_add_ignored.call_count == 0
+
+
+def _timing_decorator(func):
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        return func(*args, **kwargs)
+
+    return wrapper
+
+
+def test_tracer_generator_wrapped_by_another_decorator_keeps_yielding(provider_stub):
+    # GITHUB issue: capture_method treated a generator behind functools.wraps as a context manager
+    tracer = Tracer(provider=provider_stub(), service="booking")
+
+    @tracer.capture_method
+    @_timing_decorator
+    def numbers():
+        yield 1
+        yield 2
+
+    # THEN the function is still a generator to the caller
+    assert list(numbers()) == [1, 2]
+
+
+def test_tracer_context_manager_is_still_treated_as_a_context_manager(provider_stub):
+    # GIVEN a function built by contextlib.contextmanager
+    tracer = Tracer(provider=provider_stub(), service="booking")
+
+    @tracer.capture_method
+    @contextlib.contextmanager
+    def connection():
+        yield "open"
+
+    # THEN capture_method returns a context manager, as before
+    with connection() as value:
+        assert value == "open"
+
+
+def test_tracer_wrapped_context_manager_is_still_treated_as_a_context_manager(provider_stub):
+    tracer = Tracer(provider=provider_stub(), service="booking")
+
+    @tracer.capture_method
+    @_timing_decorator
+    @contextlib.contextmanager
+    def connection():
+        yield "open"
+
+    with connection() as value:
+        assert value == "open"
